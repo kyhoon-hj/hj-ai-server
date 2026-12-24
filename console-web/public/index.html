@@ -43,13 +43,13 @@
             ><span class="nav-icon">≡</span>요청 로그</a
           >
           <p class="nav-label">Organization</p>
-          <a class="nav-item muted" href="#" aria-disabled="true"
+          <a class="nav-item" href="/console/members" data-link
             ><span class="nav-icon">♙</span>멤버</a
           >
           <a class="nav-item" href="/console/audit" data-link
             ><span class="nav-icon">◎</span>활동·보안</a
           >
-          <a class="nav-item muted" href="#" aria-disabled="true"
+          <a class="nav-item" href="/console/settings" data-link
             ><span class="nav-icon">⚙</span>설정</a
           >
         </nav>
@@ -148,6 +148,14 @@
             ></textarea
             ><small><span id="remark-count">0</span> / 1,000</small></label
           >
+          <label>
+            <span>채팅 API</span>
+            <select name="chatEnabled">
+              <option value="false" selected>허용 안 함</option>
+              <option value="true">허용</option>
+            </select>
+            <small>이 앱의 API Key로 일반 채팅과 HJ Works 채팅을 사용할 수 있도록 허용합니다.</small>
+          </label>
           <div id="create-error" class="inline-error" hidden></div>
         </div>
         <div class="modal-actions">

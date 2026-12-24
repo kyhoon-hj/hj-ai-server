@@ -1,0 +1,9 @@
+{
+  "synthetic": true,
+  "outcomes": {
+    "synthetic-generation-01": 27,
+    "synthetic-generation-zero": 0,
+    "synthetic-generation-failed": "FAILED",
+    "synthetic-generation-unresolved": "UNKNOWN"
+  }
+}

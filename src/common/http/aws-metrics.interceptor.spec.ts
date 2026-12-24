@@ -21,6 +21,7 @@ const call = (attempts?: number) =>
 function execute(operation: () => Promise<object>) {
   const request: { awsMetrics?: AwsMetrics } = {};
   const context = {
+    getHandler: () => operation,
     switchToHttp: () => ({ getRequest: () => request }),
   } as unknown as ExecutionContext;
   const result = lastValueFrom(

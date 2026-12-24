@@ -16,6 +16,7 @@ export type AppkeyRequest = CorrelatedRequest &
       appcode: string;
       allowedAccessLevels: Array<'PUBLIC' | 'INTERNAL' | 'RESTRICTED'>;
       status: string;
+      chatEnabled?: boolean;
       s3Prefix: string | null;
       defaultModelId: string | null;
       defaultEmbeddingModelId: string | null;

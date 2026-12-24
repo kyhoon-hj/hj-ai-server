@@ -6,6 +6,10 @@ services:
     env_file:
       - path: .env
         format: raw
+    command: ["node", "dist/src/main.js"]
+    environment:
+      HJ_AI_S3_BUCKET: ${HJ_AI_S3_BUCKET-hj-ai-service}
+      DATABASE_URL: ${HJ_AI_RUNTIME_DATABASE_URL:?Set the HJ AI runtime database URL}
     ports:
       - "127.0.0.1:11000:11000"
     stop_grace_period: 45s

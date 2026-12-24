@@ -1,0 +1,61 @@
+{
+  "synthetic": true,
+  "policies": [
+    {
+      "policyId": "synthetic-policy-001",
+      "parkingId": "synthetic-parking-001",
+      "productCode": null,
+      "revisions": [
+        {
+          "revisionId": "synthetic-rev-1",
+          "effectiveFrom": "2026-01-01T00:00:00+09:00",
+          "effectiveTo": "2026-11-01T00:00:00+09:00",
+          "content": "시험 주차장 이용시간은 08:00~20:00입니다.",
+          "sourceLocation": "합성 정책 V1 제1항",
+          "status": "APPROVED"
+        },
+        {
+          "revisionId": "synthetic-rev-2",
+          "effectiveFrom": "2026-11-01T00:00:00+09:00",
+          "effectiveTo": null,
+          "content": "시험 주차장 이용시간은 07:00~22:00입니다.",
+          "sourceLocation": "합성 정책 V2 제1항",
+          "status": "APPROVED"
+        }
+      ],
+      "searchTerms": [
+        "이용시간",
+        "운영시간"
+      ]
+    },
+    {
+      "policyId": "synthetic-payment-policy",
+      "parkingId": "synthetic-parking-001",
+      "productCode": null,
+      "searchTerms": [
+        "결제",
+        "환불"
+      ],
+      "revisions": [
+        {
+          "revisionId": "payment-r1",
+          "effectiveFrom": "2026-01-01T00:00:00+09:00",
+          "effectiveTo": "2026-11-01T00:00:00+09:00",
+          "sourceId": "payment-r1-section-1",
+          "sourceLocation": "합성 결제·환불 안내 제1항",
+          "content": "합성 결제 안내 규칙: 확인된 결제 금액을 원 단위로 표시한다.",
+          "status": "APPROVED"
+        },
+        {
+          "revisionId": "payment-r2",
+          "effectiveFrom": "2026-11-01T00:00:00+09:00",
+          "effectiveTo": null,
+          "sourceId": "payment-r2-section-1",
+          "sourceLocation": "합성 결제·환불 안내 제1항",
+          "content": "합성 결제 안내 규칙: 확인된 결제액은 원 단위로 표시하고, 원본에서 확인되지 않은 환불액은 미확인으로 안내한다.",
+          "status": "APPROVED"
+        }
+      ]
+    }
+  ]
+}

@@ -224,10 +224,12 @@ test('Playground 요청은 Key를 전용 header로 전달하고 저장하지 않
   await playgroundApi.answer('temporary-key', {
     query: '질문',
     strict: true,
-  });
+    modelId: 'approved-model',
+  }, 'selected-app');
 
   assert.equal(captured[0], '/console-playground-api/knowledge/answers');
   assert.equal(captured[1].method, 'POST');
+  assert.equal(captured[1].headers['x-console-playground-app-id'], 'selected-app');
   assert.equal(
     captured[1].headers['x-console-playground-appkey'],
     'temporary-key',
@@ -235,6 +237,7 @@ test('Playground 요청은 Key를 전용 header로 전달하고 저장하지 않
   assert.deepEqual(JSON.parse(captured[1].body), {
     query: '질문',
     strict: true,
+    modelId: 'approved-model',
   });
 });
 

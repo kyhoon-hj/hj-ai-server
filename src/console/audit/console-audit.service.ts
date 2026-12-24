@@ -19,6 +19,7 @@ const SAFE_DETAIL_KEYS = new Set([
   'previousState',
   'reservationId',
   'slot',
+  'targetWorksUserId',
 ]);
 
 const AUDIT_SELECT = {

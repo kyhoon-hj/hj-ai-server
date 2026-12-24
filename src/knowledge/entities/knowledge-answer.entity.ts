@@ -1,6 +1,29 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import type { readAwsAttempts } from '../../common/aws/aws-attempts';
 import { JEV_INQUIRY_CATEGORIES } from '../../jev/jev-inquiry-policy';
+import { PARKING_CATEGORIES } from '../parking-joint-contract';
+
+class ParkingInquiryClassificationEntity {
+  @ApiProperty({ enum: ['bedrock_joint'] })
+  source!: string;
+  @ApiProperty()
+  policyVersion!: string;
+  @ApiProperty({ enum: ['classified', 'unavailable', 'skipped'] })
+  status!: string;
+  @ApiProperty({
+    enum: Object.keys(PARKING_CATEGORIES),
+    nullable: true,
+    type: String,
+  })
+  category!: string | null;
+  @ApiProperty({
+    description:
+      '개발용 검토 플래그이며 보정된 확률/업무 처리 권한이 아닙니다.',
+  })
+  reviewRequired!: boolean;
+  @ApiProperty()
+  reason!: string;
+}
 
 class ClassificationUsageEntity {
   @ApiProperty({ type: 'integer', minimum: 0 })
@@ -137,6 +160,12 @@ class KnowledgePerformanceEntity {
 }
 
 export class KnowledgeAnswerEntity {
+  @ApiPropertyOptional({
+    type: ParkingInquiryClassificationEntity,
+    description:
+      'inquiryMode=parking_joint_v1인 경우의 공동 생성 분류. 생성 usage는 최상위에 한 번만 기록합니다.',
+  })
+  inquiryClassification?: ParkingInquiryClassificationEntity;
   @ApiPropertyOptional({
     type: KnowledgeClassificationEntity,
     description: 'includeClassification=true인 200 응답에 포함됩니다.',

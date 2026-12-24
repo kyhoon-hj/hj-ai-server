@@ -75,8 +75,9 @@ export class AppInfoController {
   update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateAppInfoDto,
+    @Req() request: AdminRequest,
   ) {
-    return this.appInfoService.update(id, dto);
+    return this.appInfoService.update(id, dto, request);
   }
 
   @Delete(':id')

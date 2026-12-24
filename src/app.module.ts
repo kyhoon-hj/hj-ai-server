@@ -4,8 +4,10 @@ import { AwsMetricsInterceptor } from './common/http/aws-metrics.interceptor';
 import { ConfigModule } from '@nestjs/config';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
+import { AmanoAuthModule } from './amano/amano-auth.module';
 import { AppInfoModule } from './app-info/app-info.module';
 import { BedrockModule } from './bedrock/bedrock.module';
+import { ChatModule } from './chat/chat.module';
 import { ConversationModule } from './conversation/conversation.module';
 import { ConsoleSecurityModule } from './console/security/console-security.module';
 import { ConsoleAppsModule } from './console/apps/console-apps.module';
@@ -13,6 +15,7 @@ import { ConsoleUsageModule } from './console/usage/console-usage.module';
 import { ConsoleRequestLogsModule } from './console/request-logs/console-request-logs.module';
 import { ConsoleAuditModule } from './console/audit/console-audit.module';
 import { ConsoleKnowledgeModule } from './console/knowledge/console-knowledge.module';
+import { ConsoleMembersModule } from './console/members/console-members.module';
 import { FamilyKnowledgeModule } from './family-knowledge/family-knowledge.module';
 import { KnowledgeModule } from './knowledge/knowledge.module';
 import { StorageModule } from './storage/storage.module';
@@ -32,13 +35,16 @@ import { RequestAbortMiddleware } from './common/http/request-abort.middleware';
     HealthModule,
     SecurityModule,
     AppInfoModule,
+    AmanoAuthModule,
     BedrockModule,
+    ChatModule,
     ConversationModule,
     ConsoleAppsModule,
     ConsoleUsageModule,
     ConsoleRequestLogsModule,
     ConsoleAuditModule,
     ConsoleKnowledgeModule,
+    ConsoleMembersModule,
     FamilyKnowledgeModule,
     KnowledgeModule,
     StorageModule,

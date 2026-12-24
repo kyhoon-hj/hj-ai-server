@@ -1,7 +1,19 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
+import {
+  IsBoolean,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  MaxLength,
+  ValidateIf,
+} from 'class-validator';
 
 export class CreateConsoleAppDto {
+  @ApiPropertyOptional({ description: '일반 및 Works 채팅 API 사용 허용' })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsBoolean()
+  chatEnabled?: boolean;
+
   @ApiProperty({ example: 'Customer Support' })
   @IsString()
   @IsNotEmpty()

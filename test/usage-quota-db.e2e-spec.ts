@@ -18,6 +18,9 @@ import { ReconcileUsageReservationDto } from '../src/usage-quota/usage-quota-rec
 import { UsageQuotaAdminController } from '../src/usage-quota/usage-quota-admin.controller';
 import { BedrockController } from '../src/bedrock/bedrock.controller';
 import { BedrockService } from '../src/bedrock/bedrock.service';
+import { ChatController } from '../src/chat/chat.controller';
+import { ChatService } from '../src/chat/chat.service';
+import { AppInfoController } from '../src/app-info/app-info.controller';
 import { AppInfoService } from '../src/app-info/app-info.service';
 import { AdminApiKeyGuard } from '../src/common/guards/admin-api-key.guard';
 import { AppkeyGuard } from '../src/common/guards/appkey.guard';
@@ -760,9 +763,11 @@ suite('Monthly quota integration (isolated PostgreSQL, no live AWS)', () => {
       appTokens: 10000,
       orgTokens: 10000,
     });
-    const consoleApps = new ConsoleAppsService(prisma, {
-      recordConsole: jest.fn().mockResolvedValue(true),
-    } as never);
+    const consoleApps = new ConsoleAppsService(
+      prisma,
+      { recordConsole: jest.fn().mockResolvedValue(true) } as never,
+      {} as never,
+    );
     await consoleApps.update(appInfo.id, { monthlyRequestLimit: 2 }, {
       organizationId: org.id,
     } as never);
@@ -889,6 +894,97 @@ suite('Monthly quota integration (isolated PostgreSQL, no live AWS)', () => {
         .send({ query: 'test' })
         .expect(200);
       expect(send).toHaveBeenCalledTimes(3);
+    } finally {
+      await http.close();
+    }
+  }, 20000);
+
+  it('grants and revokes chat on an existing appkey without rotating it', async () => {
+    const adminKey = randomUUID();
+    const config = new ConfigService({
+      ADMIN_API_KEY: adminKey,
+      APPKEY_JWT_SECRET: randomUUID(),
+      BEDROCK_MODEL_ID: 'fixture-model',
+    });
+    const module = await Test.createTestingModule({
+      controllers: [AppInfoController, ChatController],
+      providers: [
+        AppInfoService,
+        BedrockService,
+        ChatService,
+        UsageQuotaService,
+        SecurityAuditService,
+        { provide: ConfigService, useValue: config },
+        { provide: PrismaService, useValue: prisma },
+      ],
+    }).compile();
+    const send = jest.fn().mockResolvedValue({
+      output: { message: { content: [{ text: 'test answer' }] } },
+      usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+    });
+    Object.defineProperty(module.get(BedrockService), 'client', {
+      value: { send },
+    });
+    const http = module.createNestApplication({ logger: false });
+    http.useGlobalPipes(
+      new ValidationPipe({
+        transform: true,
+        whitelist: true,
+        forbidNonWhitelisted: true,
+      }),
+    );
+    await http.init();
+    try {
+      const server = http.getHttpServer() as Server;
+      const appcode = `CHAT_${randomUUID()}`;
+      const created = await request(server)
+        .post('/app-info')
+        .set('x-admin-key', adminKey)
+        .send({ appname: 'Chat fixture', appcode, monthlyTokenLimit: 10000 })
+        .expect(201);
+      const registered = created.body as {
+        id: string;
+        appkey: string;
+        chatEnabled: boolean;
+      };
+      expect(registered.chatEnabled).toBe(false);
+      const patch = (chatEnabled: boolean) =>
+        request(server)
+          .patch(`/app-info/${registered.id}`)
+          .set('x-admin-key', adminKey)
+          .send({ chatEnabled });
+      const requestId = randomUUID();
+      const chat = () =>
+        request(server)
+          .post('/chat/v1/turns')
+          .set('appkey', registered.appkey)
+          .send({
+            requestId,
+            messages: [{ role: 'user', text: 'private fixture' }],
+          });
+      await chat().expect(403);
+      await patch(true).expect(200);
+      await chat().expect(200);
+      await patch(false).expect(200);
+      await chat().expect(403);
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(
+        await prisma.bedrockSearchLog.findFirst({
+          where: { appcode, requestId },
+        }),
+      ).toMatchObject({
+        endpoint: '/chat/v1/turns',
+        searchword: '[CONTENT_OMITTED]',
+        totaltokens: 15,
+      });
+      expect(
+        await prisma.securityAuditEvent.count({
+          where: {
+            appId: registered.id,
+            eventType: 'APP_CHAT_PERMISSION_SET',
+          },
+        }),
+      ).toBe(2);
     } finally {
       await http.close();
     }

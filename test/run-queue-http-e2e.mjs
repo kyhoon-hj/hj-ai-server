@@ -122,8 +122,23 @@ try {
     }
   }
   console.log(`Created isolated database: ${database}`);
-  run('../node_modules/prisma/build/index.js', ['migrate', 'deploy']);
-  if (consoleRegression) {
+  const amanoPolicy = process.argv.includes('--amano-policy');
+  if (amanoPolicy) {
+    const { preparePolicyMigration } =
+      await import('./amano-policy/migration.mjs');
+    await preparePolicyMigration(cwd, target, run);
+  } else run('../node_modules/prisma/build/index.js', ['migrate', 'deploy']);
+  if (amanoPolicy) {
+    run('./amano-generation/replay.mjs', ['--policy-db']);
+  } else if (process.argv.includes('--amano-inquiry')) {
+    run('./amano-generation/replay.mjs', ['--inquiry']);
+  } else if (process.argv.includes('--amano-faq')) {
+    run('./amano-generation/replay.mjs', ['--faq']);
+  } else if (process.argv.includes('--amano-console-generation')) {
+    run('./amano-generation/replay.mjs', ['--console-generation']);
+  } else if (process.argv.includes('--amano-generation')) {
+    run('./amano-generation/replay.mjs', []);
+  } else if (consoleRegression) {
     run('../node_modules/jest/bin/jest.js', [
       '--config',
       './test/jest-e2e.json',

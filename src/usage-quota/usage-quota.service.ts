@@ -16,6 +16,11 @@ type UsageTotals = {
 type ReservationTotals = {
   _sum: { reservedRequests: number | null; reservedTokens: number | null };
 };
+type ScopedAdmission = {
+  transaction: Prisma.TransactionClient;
+  organizationId: string;
+  reservationId: string;
+};
 const USAGE_THRESHOLD_PERCENTAGES = [70, 90, 100] as const;
 
 export type UsageQuotaReservation = {
@@ -29,15 +34,20 @@ export type UsageQuotaReservation = {
 export class UsageQuotaService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async begin(input: {
-    appcode: string;
-    operationKey: string;
-    operationScope?: string;
-  }): Promise<UsageQuotaReservation | null> {
-    return this.prisma.$transaction(async (transaction) => {
+  async begin(
+    input: { appcode: string; operationKey: string; operationScope?: string },
+    scoped?: ScopedAdmission,
+  ): Promise<UsageQuotaReservation | null> {
+    return this.inTransaction(scoped?.transaction, async (transaction) => {
+      if (scoped)
+        await lockUsageQuota(transaction, input.appcode, scoped.organizationId);
       const policy = await this.policy(transaction, input.appcode);
-      if (!this.hasLimit(policy)) return null;
-      await lockUsageQuota(transaction, input.appcode, policy.organizationId);
+      if (scoped && policy.organizationId !== scoped.organizationId)
+        throw new ConflictException('USAGE_QUOTA_ORGANIZATION_CHANGED');
+      if (!scoped) {
+        if (!this.hasLimit(policy)) return null;
+        await lockUsageQuota(transaction, input.appcode, policy.organizationId);
+      }
       // Capture the admission month after waiting for the scope locks.
       const periodKey = this.periodKey();
       const operationScope = input.operationScope ?? 'legacy';
@@ -132,6 +142,7 @@ export class UsageQuotaService {
 
       const created = await transaction.consoleUsageReservation.create({
         data: {
+          ...(scoped && { id: scoped.reservationId }),
           organizationId: policy.organizationId,
           appcode: input.appcode,
           periodKey,
@@ -152,6 +163,7 @@ export class UsageQuotaService {
   async reserveTokens(
     reservation: UsageQuotaReservation | null,
     requestedTokens: number,
+    tx?: Prisma.TransactionClient,
   ) {
     if (!reservation) return;
     if (measuredTokenCount(requestedTokens) === undefined) {
@@ -159,7 +171,7 @@ export class UsageQuotaService {
         'USAGE_QUOTA_INVALID_TOKEN_RESERVATION',
       );
     }
-    await this.prisma.$transaction(async (transaction) => {
+    await this.inTransaction(tx, async (transaction) => {
       await lockUsageQuota(
         transaction,
         reservation.appcode,
@@ -223,9 +235,10 @@ export class UsageQuotaService {
     reservation: UsageQuotaReservation | null,
     write: (transaction: Prisma.TransactionClient) => Promise<T>,
     source?: 'bedrock' | 'knowledge' | 'conversation',
+    tx?: Prisma.TransactionClient,
   ): Promise<T> {
-    if (!reservation) return write(this.prisma);
-    return this.prisma.$transaction(async (transaction) => {
+    if (!reservation) return write(tx ?? this.prisma);
+    return this.inTransaction(tx, async (transaction) => {
       await lockUsageQuota(
         transaction,
         reservation.appcode,
@@ -273,6 +286,7 @@ export class UsageQuotaService {
   async settle(
     reservation: UsageQuotaReservation | null,
     actualTokens: number,
+    tx?: Prisma.TransactionClient,
   ) {
     if (!reservation) return;
     if (measuredTokenCount(actualTokens) === undefined) {
@@ -280,12 +294,22 @@ export class UsageQuotaService {
         'USAGE_QUOTA_INVALID_ACTUAL_TOKENS',
       );
     }
-    await this.finish(reservation, 'SETTLED', actualTokens);
+    await this.finish(reservation, 'SETTLED', actualTokens, tx);
   }
 
-  async markUncertain(reservation: UsageQuotaReservation | null) {
+  async markUncertain(
+    reservation: UsageQuotaReservation | null,
+    tx?: Prisma.TransactionClient,
+  ) {
     if (!reservation) return;
-    await this.finish(reservation, 'UNCERTAIN');
+    await this.finish(reservation, 'UNCERTAIN', undefined, tx);
+  }
+
+  private inTransaction<T>(
+    tx: Prisma.TransactionClient | undefined,
+    run: (transaction: Prisma.TransactionClient) => Promise<T>,
+  ): Promise<T> {
+    return tx ? run(tx) : this.prisma.$transaction(run);
   }
 
   private async assertTokenLimit(
@@ -352,8 +376,9 @@ export class UsageQuotaService {
     reservation: UsageQuotaReservation,
     state: 'SETTLED' | 'UNCERTAIN',
     actualTokens?: number,
+    tx?: Prisma.TransactionClient,
   ) {
-    await this.prisma.$transaction(async (transaction) => {
+    await this.inTransaction(tx, async (transaction) => {
       await lockUsageQuota(
         transaction,
         reservation.appcode,

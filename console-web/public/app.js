@@ -4,10 +4,13 @@ import {
   ConsoleApiError,
   credentialsApi,
   knowledgeApi,
+  membersApi,
+  modelSettingsApi,
   playgroundApi,
   requestLogsApi,
   usageApi,
 } from './api.js';
+import { renderPolicyLedger } from './policies.js';
 
 const view = document.querySelector('#app-view');
 const breadcrumb = document.querySelector('#breadcrumb-current');
@@ -138,6 +141,10 @@ function setActiveNavigation(name) {
       'active',
       name === 'home'
         ? href === '/console'
+        : name === 'settings'
+          ? href === '/console/settings'
+        : name === 'members'
+          ? href === '/console/members'
         : name === 'audit'
           ? href === '/console/audit'
         : name === 'usage'
@@ -163,7 +170,7 @@ function loadingMarkup(rows = true) {
 function detailTabs(appId, active) {
   const tab = (name, label, path) =>
     `<a class="${active === name ? 'active' : ''}" href="/console/apps/${appId}/${path}" data-link>${label}</a>`;
-  return `<nav class="detail-tabs" aria-label="앱 설정">${tab('overview', '개요', 'overview')}${tab('credentials', 'API Credential', 'credentials')}${tab('playground', 'Playground', 'playground')}${tab('knowledge', '지식 관리', 'knowledge')}</nav>`;
+  return `<nav class="detail-tabs" aria-label="앱 설정">${tab('overview', '개요', 'overview')}${tab('credentials', 'API Credential', 'credentials')}${tab('playground', 'Playground', 'playground')}${tab('knowledge', '지식 관리', 'knowledge')}<a data-policy-app="${appId}" href="/console/apps/${appId}/policies" class="${active === 'policies' ? 'active' : ''}" hidden>정책 관리</a></nav>`;
 }
 
 function filteredApps() {
@@ -194,7 +201,7 @@ function listMarkup() {
     <div class="summary-grid"><div class="summary-card highlight"><span>전체 앱</span><strong>${state.apps.length}</strong><small>applications</small></div><div class="summary-card"><span>활성 앱</span><strong>${activeCount}</strong><small>active</small></div><div class="summary-card"><span>30일 내 Key 만료</span><strong>${expiringCount}</strong><small>attention</small></div></div>
     <div class="panel">
       <div class="panel-toolbar"><label class="search"><span class="sr-only">앱 검색</span><input id="app-search" value="${escapeHtml(state.query)}" placeholder="이름, 앱 코드로 검색" /></label><div class="filter-group"><select id="status-filter" class="filter" aria-label="상태 필터"><option value="all" ${state.status === 'all' ? 'selected' : ''}>모든 상태</option><option value="active" ${state.status === 'active' ? 'selected' : ''}>활성</option><option value="inactive" ${state.status === 'inactive' ? 'selected' : ''}>비활성</option></select></div></div>
-      ${rows.length ? `<table class="app-table"><thead><tr><th style="width:38%">애플리케이션</th><th style="width:27%">앱 코드</th><th style="width:13%">상태</th><th style="width:18%">최근 수정</th><th style="width:4%"></th></tr></thead><tbody>${rows.map((app) => `<tr tabindex="0" data-app-id="${app.id}"><td><div class="app-name"><span class="app-glyph">◇</span><span><strong>${escapeHtml(app.appname)}</strong><small>${escapeHtml(app.remark || '설명이 없습니다.')}</small></span></div></td><td class="mono">${escapeHtml(app.appcode)}</td><td><span class="status ${app.status === 'active' ? '' : 'inactive'}">${app.status === 'active' ? '활성' : '비활성'}</span></td><td>${formatDate(app.updateat)}</td><td class="row-arrow">›</td></tr>`).join('')}</tbody></table>` : `<div class="empty-state"><div class="state-copy"><div class="state-icon">◇</div><h2>${state.apps.length ? '검색 결과가 없습니다' : '첫 번째 AI 앱을 만들어 보세요'}</h2><p>${state.apps.length ? '검색어나 상태 필터를 변경해 다시 확인하세요.' : '앱을 만들면 API 호출에 사용할 앱 코드와 관리 공간이 생성됩니다.'}</p>${state.apps.length ? '' : '<button class="button primary" data-action="create">＋ 새 앱 만들기</button>'}</div></div>`}
+      ${rows.length ? `<table class="app-table apps-list"><thead><tr><th>애플리케이션</th><th style="width:26%">앱 코드</th><th style="width:86px">상태</th><th style="width:100px">채팅 API</th><th style="width:16%">최근 수정</th><th style="width:4%"></th></tr></thead><tbody>${rows.map((app) => `<tr tabindex="0" data-app-id="${app.id}"><td><div class="app-name"><span class="app-glyph">◇</span><span><strong>${escapeHtml(app.appname)}</strong><small>${escapeHtml(app.remark || '설명이 없습니다.')}</small></span></div></td><td class="mono">${escapeHtml(app.appcode)}</td><td><span class="status ${app.status === 'active' ? '' : 'inactive'}">${app.status === 'active' ? '활성' : '비활성'}</span></td><td><span class="status ${app.chatEnabled ? '' : 'inactive'}">${app.chatEnabled ? '허용' : '허용 안 함'}</span></td><td>${formatDate(app.updateat)}</td><td class="row-arrow">›</td></tr>`).join('')}</tbody></table>` : `<div class="empty-state"><div class="state-copy"><div class="state-icon">◇</div><h2>${state.apps.length ? '검색 결과가 없습니다' : '첫 번째 AI 앱을 만들어 보세요'}</h2><p>${state.apps.length ? '검색어나 상태 필터를 변경해 다시 확인하세요.' : '앱을 만들면 API 호출에 사용할 앱 코드와 관리 공간이 생성됩니다.'}</p>${state.apps.length ? '' : '<button class="button primary" data-action="create">＋ 새 앱 만들기</button>'}</div></div>`}
     </div>`;
 }
 
@@ -219,15 +226,56 @@ function parseMonthlyLimit(value) {
   return limit;
 }
 
+function chatPermissionMarkup(app) {
+  const enabled = app.chatEnabled === true;
+  return `<label><span>채팅 API</span>
+    <select name="chatEnabled" data-current-chat="${enabled}">
+      <option value="false" ${enabled ? '' : 'selected'}>허용 안 함</option>
+      <option value="true" ${enabled ? 'selected' : ''}>허용</option>
+    </select>
+    <small>저장하면 이 앱의 기존 API Key에도 적용됩니다. 일반 채팅과 HJ Works 채팅을 함께 설정합니다.</small>
+  </label>`;
+}
+
 function appLimitsMarkup(app) {
   return `<fieldset class="form-grid"><legend>월간 AI 사용 한도</legend><p>UTC 매월 1일에 새 기간이 시작됩니다. 빈 값은 앱 한도 없음, 0은 사용 차단입니다. 조직 한도도 함께 적용됩니다.</p><div class="form-grid two"><label><span>월 답변 요청 횟수</span><input name="monthlyRequestLimit" type="number" min="0" max="2147483647" step="1" value="${escapeHtml(app.monthlyRequestLimit ?? '')}" placeholder="무제한" /></label><label><span>월 생성 토큰 수</span><input name="monthlyTokenLimit" type="number" min="0" max="2147483647" step="1" value="${escapeHtml(app.monthlyTokenLimit ?? '')}" placeholder="무제한" /></label></div><small>입력·출력 토큰 합계와 진행 중 예약을 계산합니다. 요청은 성공·실패를 포함하며 생성 예상 토큰이 잔여량보다 크면 실행을 차단합니다. Jev·embedding 사용량은 이 토큰 한도에 합산하지 않습니다. 저장 후 새 요청에 적용되며 이미 실행 중인 생성은 중단하지 않습니다.</small><a href="/console/usage" data-link>이번 달 사용량·잔여 한도 확인 →</a></fieldset>`;
 }
 
-function detailMarkup(app) {
+function modelSelectMarkup(name, currentModelId, settings, playground = false) {
+  const defaultId = settings.serverDefaultModelId;
+  const effectiveId = currentModelId ?? defaultId;
+  const allowed = settings.allowedModelIds;
+  const defaultAllowed = allowed.includes(playground ? effectiveId : defaultId);
+  const defaultLabel = playground ? '앱 기본값' : '서버 기본값';
+  const selected = playground ? null : currentModelId;
+  const defaultText = playground ? effectiveId : defaultId;
+  const placeholder = playground && !defaultAllowed ? '모델을 선택하세요' : `${defaultLabel}${defaultText ? ` (${defaultText})` : ''}`;
+  const oldOption = selected && !allowed.includes(selected)
+    ? `<option value="${escapeHtml(selected)}" selected disabled>${escapeHtml(selected)} (현재 설정)</option>`
+    : '';
+  return `<label><span>${playground ? '테스트 생성 모델' : '기본 생성 모델'}</span><select name="${name}" data-current-model="${escapeHtml(selected ?? '')}" ${playground && !defaultAllowed ? 'required' : ''}><option value="" ${selected ? '' : 'selected'} ${defaultAllowed ? '' : 'disabled'}>${escapeHtml(placeholder)}</option>${oldOption}${allowed.map((id) => `<option value="${escapeHtml(id)}" ${id === selected ? 'selected' : ''}>${escapeHtml(id)}</option>`).join('')}</select></label>`;
+}
+
+async function renderModelSettings() {
+  breadcrumb.textContent = '설정';
+  document.title = '설정 · HJ AI Console';
+  view.innerHTML = `<div class="panel">${loadingMarkup(false)}</div>`;
+  try {
+    const settings = await modelSettingsApi.get();
+    const selected = settings.modelIds.length ? settings.modelIds : settings.catalogModelIds;
+    const choices = settings.catalogModelIds.map((id) =>
+      `<label><input type="checkbox" name="modelId" value="${escapeHtml(id)}" ${selected.includes(id) ? 'checked' : ''} /><span>${escapeHtml(id)}</span></label>`);
+    view.innerHTML = `<section class="panel detail-card"><h1>조직 모델 설정</h1><form id="model-settings-form" class="form-grid"><p>앱 설정과 Playground에서 선택할 수 있는 생성 모델을 지정합니다.</p><label class="playground-options"><input type="checkbox" name="restrictModels" ${settings.modelIds.length ? 'checked' : ''} /><span>선택한 모델만 허용</span></label><fieldset id="organization-model-choices" class="playground-options" ${settings.modelIds.length ? '' : 'disabled'}><legend>생성 모델</legend>${choices.join('') || '<p>운영자가 등록한 모델이 없습니다.</p>'}</fieldset><div id="model-settings-error" class="inline-error" hidden></div><div class="form-actions"><button type="submit" class="button primary">변경사항 저장</button></div></form></section>`;
+  } catch (error) {
+    view.innerHTML = `<div class="panel">${errorMarkup(error, 'reload-model-settings')}</div>`;
+  }
+}
+
+function detailMarkup(app, settings) {
   return `<a class="detail-back" href="/console/apps" data-link>← 애플리케이션으로 돌아가기</a>
     ${detailTabs(app.id, 'overview')}
     <div class="detail-layout"><section class="panel detail-card"><div class="detail-header"><div class="detail-title"><span class="app-glyph">◇</span><div><h1>${escapeHtml(app.appname)}</h1><p class="mono">${escapeHtml(app.appcode)}</p></div></div><span class="status ${app.status === 'active' ? '' : 'inactive'}">${app.status === 'active' ? '활성' : '비활성'}</span></div>
-      <form id="detail-form" class="form-grid"><div class="form-grid two"><label><span>앱 이름</span><input name="appname" maxlength="200" required value="${escapeHtml(app.appname)}" /></label><label><span>상태</span><select name="status"><option value="active" ${app.status === 'active' ? 'selected' : ''}>활성</option><option value="inactive" ${app.status === 'inactive' ? 'selected' : ''}>비활성</option></select></label></div><label><span>앱 코드</span><input class="mono" readonly value="${escapeHtml(app.appcode)}" /><small>앱 코드는 생성 후 변경할 수 없습니다.</small></label><label><span>설명</span><textarea name="remark" maxlength="1000" rows="5" placeholder="앱의 용도와 사용 대상을 입력하세요.">${escapeHtml(app.remark ?? '')}</textarea></label>${appLimitsMarkup(app)}<div id="detail-error" class="inline-error" hidden></div><div class="form-actions"><button class="button secondary" type="reset">변경 취소</button><button class="button primary" id="detail-submit" type="submit">변경사항 저장</button></div></form>
+      <form id="detail-form" class="form-grid"><div class="form-grid two"><label><span>앱 이름</span><input name="appname" maxlength="200" required value="${escapeHtml(app.appname)}" /></label><label><span>상태</span><select name="status"><option value="active" ${app.status === 'active' ? 'selected' : ''}>활성</option><option value="inactive" ${app.status === 'inactive' ? 'selected' : ''}>비활성</option></select></label></div><label><span>앱 코드</span><input class="mono" readonly value="${escapeHtml(app.appcode)}" /><small>앱 코드는 생성 후 변경할 수 없습니다.</small></label><label><span>설명</span><textarea name="remark" maxlength="1000" rows="5" placeholder="앱의 용도와 사용 대상을 입력하세요.">${escapeHtml(app.remark ?? '')}</textarea></label>${modelSelectMarkup('defaultModelId', app.defaultModelId, settings)}${chatPermissionMarkup(app)}${appLimitsMarkup(app)}<div id="detail-error" class="inline-error" hidden></div><div class="form-actions"><button class="button secondary" type="reset">변경 취소</button><button class="button primary" id="detail-submit" type="submit">변경사항 저장</button></div></form>
     </section><aside><div class="panel side-card"><h3>앱 정보</h3><p>이 조직에서 소유한 AI 애플리케이션입니다.</p><div class="info-list"><div class="info-row"><span>생성일</span><strong>${formatDate(app.createat, true)}</strong></div><div class="info-row"><span>최근 수정</span><strong>${formatDate(app.updateat, true)}</strong></div><div class="info-row"><span>API Key 만료</span><strong>${formatDate(app.appkeyExpiresAt)}</strong></div></div></div><div class="panel side-card"><h3>API Credential</h3><p>앱의 서버 전용 Key를 발급하고 안전하게 회전합니다.</p><a class="button secondary full-button" href="/console/apps/${app.id}/credentials" data-link>Key 관리 열기 →</a></div><div class="panel side-card"><h3>API 테스트</h3><p>발급한 Key로 지식 기반 답변을 바로 실행합니다.</p><a class="button secondary full-button" href="/console/apps/${app.id}/playground" data-link>Playground 열기 →</a></div></aside></div>`;
 }
 
@@ -236,11 +284,35 @@ async function renderDetail(appId) {
   document.title = '앱 상세 · HJ AI Console';
   view.innerHTML = `<a class="detail-back" href="/console/apps" data-link>← 애플리케이션으로 돌아가기</a><div class="panel">${loadingMarkup(false)}</div>`;
   try {
-    const app = await appsApi.get(appId);
+    const [app, settings] = await Promise.all([appsApi.get(appId), modelSettingsApi.get()]);
     document.title = `${app.appname} · HJ AI Console`;
-    view.innerHTML = detailMarkup(app);
+    view.innerHTML = detailMarkup(app, settings);
   } catch (error) {
     view.innerHTML = `<a class="detail-back" href="/console/apps" data-link>← 애플리케이션으로 돌아가기</a><div class="panel">${errorMarkup(error, 'reload-detail')}</div>`;
+  }
+}
+
+function sourceUrl(appId, fileId, position = {}) {
+  const query = new URLSearchParams(position).toString();
+  return `/console/apps/${encodeURIComponent(appId)}/knowledge/source/${encodeURIComponent(fileId)}${query ? '?' + query : ''}`;
+}
+
+async function renderKnowledgeSource(appId, fileId) {
+  const location = window.location.href;
+  const query = new URL(location).searchParams;
+  const position = query.has('chunkId')
+    ? { chunkId: query.get('chunkId') }
+    : { chunkNo: query.get('chunkNo') ?? '0' };
+  breadcrumb.textContent = '추출 원문';
+  document.title = '추출 원문 · HJ AI Console';
+  view.innerHTML = loadingMarkup(false);
+  try {
+    const source = await knowledgeApi.source(appId, fileId, position);
+    if (window.location.href !== location) return;
+    const pageLink = (index, label) => `<a data-link href="${escapeHtml(sourceUrl(appId, fileId, { chunkNo: index }))}">${label}</a>`;
+    view.innerHTML = `<a data-link href="/console/apps/${encodeURIComponent(appId)}/knowledge">← 지식 관리</a><section class="panel detail-card"><h1>${escapeHtml(source.fileName)}</h1><p>문서 ID ${escapeHtml(source.fileId)}</p><h2>추출 원문 · ${source.chunkNo + 1}/${source.chunkCount}</h2><div class="answer-copy">${escapeHtml(source.content)}</div><nav aria-label="원문 위치">${source.chunkNo > 0 ? pageLink(source.chunkNo - 1, '이전 원문') : ''} ${source.chunkNo + 1 < source.chunkCount ? pageLink(source.chunkNo + 1, '다음 원문') : ''}</nav></section>`;
+  } catch (error) {
+    if (window.location.href === location) view.innerHTML = `<section class="panel"><a data-link href="/console/apps/${encodeURIComponent(appId)}/knowledge">← 지식 관리</a><p>${escapeHtml(error.message)}</p></section>`;
   }
 }
 
@@ -248,46 +320,118 @@ function knowledgeJobsMarkup(file) {
   const jobs = state.knowledgeJobs;
   const latest = jobs[0];
   const active = jobs.some((job) => ['queued', 'processing'].includes(job.status));
-  const submitLabel = file.status === 'indexed' || latest ? '재색인' : '색인 시작';
-  const submitAction = submitLabel === '재색인' ? 'reindex-knowledge' : 'index-knowledge';
-  const rows = jobs.map((job) => `<li><div><strong>${job.operation === 'reindex' ? '재색인' : '색인'} · ${escapeHtml(job.status)}</strong><small>${formatDate(job.requestedAt, true)} · 시도 ${Number(job.attempt)}/${Number(job.maxAttempts)}</small>${job.errorCode ? `<small class="knowledge-job-error">${escapeHtml(job.errorCode)} · ${escapeHtml(job.errorMessage ?? '')}</small>` : ''}${job.nextAttemptAt ? `<small>다음 자동 시도 ${formatDate(job.nextAttemptAt, true)}</small>` : ''}</div>${job.status === 'failed' && job.retryable && job.attempt < job.maxAttempts ? `<button type="button" class="button secondary compact" data-action="retry-knowledge-job" data-job-id="${escapeHtml(job.id)}">재시도</button>` : ''}</li>`).join('');
-  return `<section class="knowledge-jobs"><div class="home-panel-heading"><h3>색인 작업</h3><button type="button" class="button secondary compact" data-action="reload-knowledge-jobs">새로고침</button></div>${state.knowledgeJobsError ? `<div class="inline-error">${escapeHtml(state.knowledgeJobsError)}</div>` : jobs.length ? `<ul class="home-list">${rows}</ul>` : '<p class="muted-copy">제출된 색인 작업이 없습니다.</p>'}<div id="knowledge-job-error" class="inline-error" hidden></div><button type="button" class="button secondary" data-action="${submitAction}" ${active ? 'disabled' : ''}>${submitLabel}</button></section>`;
+  const reindex = file.status === 'indexed' || latest;
+  const rows = jobs.map((job) => `
+    <li><div>
+      <strong>${job.operation === 'reindex' ? '재색인' : '색인'} · ${knowledgeStatus(job.status)}</strong>
+      <small>${formatDate(job.requestedAt, true)} · 시도 ${Number(job.attempt)}/${Number(job.maxAttempts)}</small>
+      ${job.errorCode ? `<small class="knowledge-job-error">${escapeHtml(job.errorCode)} · ${escapeHtml(job.errorMessage ?? '')}</small>` : ''}
+      ${job.nextAttemptAt ? `<small>다음 자동 시도 ${formatDate(job.nextAttemptAt, true)}</small>` : ''}
+    </div>${job.status === 'failed' && job.retryable && job.attempt < job.maxAttempts ? `<button type="button" class="button secondary compact" data-action="retry-knowledge-job" data-job-id="${escapeHtml(job.id)}">재시도</button>` : ''}</li>`).join('');
+  return `<section class="knowledge-jobs">
+    <div class="knowledge-section-head"><h3>색인 작업</h3>
+      <div class="knowledge-actions">
+        <button type="button" class="button secondary compact" data-action="reload-knowledge-jobs">새로고침</button>
+        <button type="button" class="button secondary compact" data-action="${reindex ? 'reindex-knowledge' : 'index-knowledge'}" ${active ? 'disabled' : ''}>${reindex ? '재색인' : '색인 시작'}</button>
+      </div>
+    </div>
+    ${state.knowledgeJobsError ? `<div class="inline-error">${escapeHtml(state.knowledgeJobsError)}</div>` : jobs.length
+      ? `<details class="knowledge-history" ${active || latest.status === 'failed' ? 'open' : ''}><summary>작업 이력 ${jobs.length}건 · 최근 ${knowledgeStatus(latest.status)}</summary><ul class="home-list">${rows}</ul></details>`
+      : '<p class="knowledge-meta">색인 작업이 없습니다.</p>'}
+    <div id="knowledge-job-error" class="inline-error" hidden></div>
+  </section>`;
+}
+
+function knowledgeStatus(value) {
+  const names = {
+    uploaded: '업로드 완료', queued: '대기 중', processing: '처리 중', indexing: '색인 중',
+    indexed: '색인 완료', failed: '실패', archived: '보관', completed: '완료',
+    DRAFT: '초안', PUBLISHED: '게시 중', RETIRED: '게시 종료',
+  };
+  return escapeHtml(Object.hasOwn(names, value) ? names[value] : value || '—');
 }
 
 function knowledgeLifecycleMarkup(file) {
   if (file.status !== 'archived') {
-    return `<section class="knowledge-lifecycle"><h3>보관 및 원본 삭제</h3><p class="muted-copy">보관하면 검색에서 제외되고 색인 청크가 삭제됩니다. 원본 삭제는 별도로 선택할 수 있습니다.</p><button type="button" class="button secondary" data-action="archive-knowledge">파일 보관</button><button type="button" class="button danger" data-action="delete-knowledge-object">보관하고 S3 원본 삭제</button></section>`;
+    return `<details class="knowledge-lifecycle"><summary>보관 및 원본 삭제</summary>
+      <p class="knowledge-meta">보관하면 검색에서 제외되고 색인 청크가 삭제됩니다.</p>
+      <div class="knowledge-actions"><button type="button" class="button secondary" data-action="archive-knowledge">파일 보관</button>
+      <button type="button" class="button danger" data-action="delete-knowledge-object">보관하고 S3 원본 삭제</button></div></details>`;
   }
-  const status = file.objectCleanupStatus ?? 'not_requested';
   const action = file.deletedObject
-    ? '<p class="muted-copy">S3 원본 삭제가 완료됐습니다.</p>'
+    ? '<p class="knowledge-meta">S3 원본 삭제가 완료됐습니다.</p>'
     : file.deleteObjectRequested
       ? '<button type="button" class="button secondary" data-action="retry-knowledge-cleanup">원본 삭제 재시도</button>'
       : '<button type="button" class="button danger" data-action="delete-knowledge-object">S3 원본 삭제</button>';
-  return `<section class="knowledge-lifecycle"><h3>보관된 파일</h3><p class="muted-copy">검색에서 제외됐습니다. 원본 정리 상태: ${escapeHtml(status)}</p>${action}</section>`;
+  return `<section class="knowledge-lifecycle"><h3>보관된 파일</h3><p class="knowledge-meta">검색 제외 · 원본 정리 상태 ${escapeHtml(file.objectCleanupStatus ?? 'not_requested')}</p>${action}</section>`;
+}
+
+function knowledgePolicyMarkup(file) {
+  const codes = (file.productCodes ?? []).join(', ');
+  return `<form id="knowledge-policy-form" class="form-grid knowledge-settings">
+    <h3>게시 설정</h3>
+    <div class="knowledge-fields">
+      <label><span>게시 상태</span><select name="businessStatus">
+        <option value="DRAFT" ${file.businessStatus === 'DRAFT' ? 'selected' : ''}>초안</option>
+        <option value="PUBLISHED" ${file.businessStatus === 'PUBLISHED' ? 'selected' : ''}>게시</option>
+        <option value="RETIRED" ${file.businessStatus === 'RETIRED' ? 'selected' : ''}>게시 종료</option>
+      </select></label>
+      <label><span>접근 수준</span><select name="accessLevel">
+        <option value="PUBLIC" ${file.accessLevel === 'PUBLIC' ? 'selected' : ''}>공개 (PUBLIC)</option>
+        <option value="INTERNAL" ${file.accessLevel === 'INTERNAL' ? 'selected' : ''}>내부 (INTERNAL)</option>
+        <option value="RESTRICTED" ${file.accessLevel === 'RESTRICTED' ? 'selected' : ''}>제한 (RESTRICTED)</option>
+      </select></label>
+    </div>
+    <details class="knowledge-conditions" ${codes || file.effectiveFrom || file.effectiveTo ? 'open' : ''}><summary>상품 코드 및 유효 기간</summary>
+      <label><span>상품 코드</span><input name="productCodes" value="${escapeHtml(codes)}" placeholder="쉼표로 구분" /></label>
+      <div class="knowledge-fields"><label><span>유효 시작 (UTC)</span><input name="effectiveFrom" value="${escapeHtml(file.effectiveFrom ?? '')}" placeholder="2026-10-01T00:00:00.000Z" /></label>
+      <label><span>유효 종료 (UTC)</span><input name="effectiveTo" value="${escapeHtml(file.effectiveTo ?? '')}" placeholder="2027-01-01T00:00:00.000Z" /></label></div>
+    </details>
+    <div id="knowledge-policy-error" class="inline-error" hidden></div>
+    <div class="knowledge-save"><small>게시하고 색인을 완료한 파일이 답변에 사용됩니다.</small><button class="button primary" type="submit">정책 저장</button></div>
+  </form>`;
 }
 
 function knowledgeMarkup(app, files) {
-  const selected =
-    files.find((file) => file.id === state.knowledgeSelectedFileId) ?? files[0];
+  const selected = files.find((file) => file.id === state.knowledgeSelectedFileId) ?? files[0];
   const usedBytes = files.reduce((sum, file) => sum + (file.status === 'archived' ? 0 : Number(file.size || 0)), 0);
-  const storageLimit = app.maxStorageMb
-    ? `${app.maxStorageMb} MB`
-    : '앱 저장 한도 미설정';
-  const fileRows = files.length
-    ? files
-        .map(
-          (file) =>
-            `<button class="knowledge-file ${selected?.id === file.id ? 'active' : ''}" type="button" data-action="select-knowledge-file" data-file-id="${escapeHtml(file.id)}" aria-pressed="${selected?.id === file.id}"><strong>${escapeHtml(file.originalName)}</strong><small>${escapeHtml(file.status)} · ${Number(file.size).toLocaleString()} bytes · ${formatDate(file.createdAt)}</small></button>`,
-        )
-        .join('')
-    : '<div class="home-empty"><strong>등록된 지식 파일이 없습니다</strong><p>파일을 업로드해 지식 자료를 추가하세요.</p></div>';
-  const policy = selected?.status === 'archived'
-    ? `<div class="knowledge-detail"><h2>${escapeHtml(selected.originalName)}</h2><p>보관된 파일 · 게시 종료</p></div>`
-    : selected
-    ? `<div class="knowledge-detail"><h2>${escapeHtml(selected.originalName)}</h2><p>${escapeHtml(selected.mimetype)} · ${Number(selected.size).toLocaleString()} bytes · 청크 ${Number(selected.chunkCount)}</p><dl class="knowledge-facts"><div><dt>파일 상태</dt><dd>${escapeHtml(selected.status)}</dd></div><div><dt>색인 시각</dt><dd>${formatDate(selected.indexedAt, true)}</dd></div></dl>${knowledgeJobsMarkup(selected)}<form id="knowledge-policy-form" class="form-grid"><label><span>접근 수준</span><select name="accessLevel"><option value="PUBLIC" ${selected.accessLevel === 'PUBLIC' ? 'selected' : ''}>PUBLIC</option><option value="INTERNAL" ${selected.accessLevel === 'INTERNAL' ? 'selected' : ''}>INTERNAL</option><option value="RESTRICTED" ${selected.accessLevel === 'RESTRICTED' ? 'selected' : ''}>RESTRICTED</option></select></label><label><span>게시 상태</span><select name="businessStatus"><option value="DRAFT" ${selected.businessStatus === 'DRAFT' ? 'selected' : ''}>초안</option><option value="PUBLISHED" ${selected.businessStatus === 'PUBLISHED' ? 'selected' : ''}>게시</option><option value="RETIRED" ${selected.businessStatus === 'RETIRED' ? 'selected' : ''}>게시 종료</option></select><small>게시된 자료도 색인이 완료되어야 답변에 사용됩니다.</small></label><label><span>상품 코드</span><input name="productCodes" value="${escapeHtml((selected.productCodes ?? []).join(', '))}" placeholder="쉼표로 구분" /></label><div class="form-grid two"><label><span>유효 시작 (UTC)</span><input name="effectiveFrom" value="${escapeHtml(selected.effectiveFrom ?? '')}" placeholder="2026-10-01T00:00:00.000Z" /></label><label><span>유효 종료 (UTC)</span><input name="effectiveTo" value="${escapeHtml(selected.effectiveTo ?? '')}" placeholder="2027-01-01T00:00:00.000Z" /></label></div><div id="knowledge-policy-error" class="inline-error" hidden></div><div class="form-actions"><button class="button primary" type="submit">정책 저장</button></div></form></div>`
-    : '<div class="home-empty"><strong>선택된 파일이 없습니다</strong><p>파일을 등록하면 상세와 게시 정책을 여기서 관리할 수 있습니다.</p></div>';
-  return `<a class="detail-back" href="/console/apps" data-link>← 애플리케이션으로 돌아가기</a><div class="page-heading"><div><p class="eyebrow">KNOWLEDGE</p><h1>${escapeHtml(app.appname)} · 지식 관리</h1><p>조직 소유 앱의 지식 파일과 게시 정책을 관리합니다.</p></div></div>${detailTabs(app.id, 'knowledge')}<section class="panel knowledge-upload"><h2>파일 업로드</h2><p>TXT, MD, JSON, CSV, XLSX, PDF, DOCX 파일을 지원합니다. 파일 형식·크기와 앱 저장 한도는 서버에서 검사합니다.</p><p class="knowledge-usage">현재 ${usedBytes.toLocaleString()} bytes 사용 · ${escapeHtml(storageLimit)}</p><form id="knowledge-upload-form" class="knowledge-upload-form"><label><span class="sr-only">지식 파일</span><input name="file" type="file" accept=".txt,.md,.json,.csv,.xlsx,.pdf,.docx" required /></label><button class="button primary" type="submit">파일 업로드</button><div id="knowledge-upload-error" class="inline-error" hidden></div></form></section><div class="knowledge-layout"><section class="panel knowledge-list"><div class="home-panel-heading"><h2>파일 목록</h2><button type="button" class="button secondary compact" data-action="toggle-archived-knowledge" aria-pressed="${state.knowledgeIncludeArchived}">${state.knowledgeIncludeArchived ? '보관 파일 숨기기' : '보관 파일 보기'}</button></div>${fileRows}</section><section class="panel knowledge-policy">${policy}${selected ? knowledgeLifecycleMarkup(selected) : ''}<div id="knowledge-lifecycle-error" class="inline-error" hidden></div></section></div>`;
+  const fileRows = files.map((file) => `
+    <button class="knowledge-file" type="button" data-action="select-knowledge-file" data-file-id="${escapeHtml(file.id)}" aria-pressed="${selected?.id === file.id}">
+      <strong>${escapeHtml(file.originalName)}</strong>
+      <small><span class="knowledge-state">${knowledgeStatus(file.businessStatus)}</span> · ${knowledgeStatus(file.status)}</small>
+      <small>${Number(file.size).toLocaleString()} B · ${formatDate(file.createdAt)}</small>
+    </button>`).join('');
+  const detail = selected ? `
+    <div class="knowledge-detail">
+      <div class="knowledge-section-head"><h2>${escapeHtml(selected.originalName)}</h2>
+        ${selected.status === 'indexed' && selected.chunkCount > 0 ? `<a class="button secondary compact knowledge-source-link" data-link href="${escapeHtml(sourceUrl(app.id, selected.id))}">추출 원문 열기</a>` : ''}
+      </div>
+      <p class="knowledge-meta">${escapeHtml(selected.mimetype)} · ${Number(selected.size).toLocaleString()} B · 청크 ${Number(selected.chunkCount)}개</p>
+      <dl class="knowledge-facts"><div><dt>파일 상태</dt><dd>${knowledgeStatus(selected.status)}</dd></div>
+      <div><dt>게시 상태</dt><dd>${knowledgeStatus(selected.businessStatus)}</dd></div><div><dt>색인 시각</dt><dd>${formatDate(selected.indexedAt, true)}</dd></div></dl>
+    </div>
+    ${selected.status === 'archived' ? '' : knowledgePolicyMarkup(selected) + knowledgeJobsMarkup(selected)}
+    ${knowledgeLifecycleMarkup(selected)}<div id="knowledge-lifecycle-error" class="inline-error" hidden></div>` : '<p class="home-empty">선택된 파일이 없습니다.</p>';
+  return `<div class="knowledge-page">
+    <a class="detail-back" href="/console/apps" data-link>← 애플리케이션으로 돌아가기</a>
+    <header class="page-heading"><div><p class="knowledge-app-name">${escapeHtml(app.appname)}</p><h1>지식 관리</h1></div></header>
+    ${detailTabs(app.id, 'knowledge')}
+    <section class="panel knowledge-upload">
+      <div><h2>파일 업로드</h2><p class="knowledge-meta" id="knowledge-formats">TXT, MD, JSON, CSV, XLSX, PDF, DOCX</p></div>
+      <form id="knowledge-upload-form" class="knowledge-upload-form">
+        <label><span class="sr-only">지식 파일</span><input name="file" type="file" aria-describedby="knowledge-formats" accept=".txt,.md,.json,.csv,.xlsx,.pdf,.docx" required /></label>
+        <button class="button primary" type="submit">파일 업로드</button><div id="knowledge-upload-error" class="inline-error" hidden></div>
+      </form>
+    </section>
+    <div class="knowledge-layout">
+      <section class="panel knowledge-list"><div class="knowledge-list-head">
+        <div class="knowledge-section-head"><h2>파일 목록 <span>${files.length}</span></h2>
+        <button type="button" class="button secondary compact" data-action="toggle-archived-knowledge" aria-pressed="${state.knowledgeIncludeArchived}">${state.knowledgeIncludeArchived ? '보관 파일 숨기기' : '보관 파일 보기'}</button></div>
+        <p class="knowledge-meta">${usedBytes.toLocaleString()} B 사용 · ${app.maxStorageMb ? `한도 ${escapeHtml(app.maxStorageMb)} MB` : '저장 한도 미설정'}</p></div>
+        ${fileRows || '<p class="home-empty">등록된 지식 파일이 없습니다.</p>'}
+      </section>
+      <section class="panel knowledge-policy">${detail}</section>
+    </div></div>`;
 }
 
 async function renderKnowledge(appId) {
@@ -391,11 +535,11 @@ function quickstartMarkup(app) {
   return `<section class="panel quickstart-panel"><div class="credentials-intro"><div><h2>빠른 시작</h2><p>${escapeHtml(app.appname)} 연동에 사용할 서버 측 호출 예제입니다. 실제 Key는 환경변수나 secret manager에서 읽으세요.</p></div><span class="security-chip">Key 포함 안 함</span></div><div class="quickstart-grid"><article><h3>cURL</h3><pre><code>${escapeHtml(curl)}</code></pre></article><article><h3>JavaScript</h3><pre><code>${escapeHtml(javascript)}</code></pre></article><article><h3>Python</h3><pre><code>${escapeHtml(python)}</code></pre></article></div></section>`;
 }
 
-function playgroundMarkup(app) {
+function playgroundMarkup(app, settings) {
   return `<a class="detail-back" href="/console/apps" data-link>← 애플리케이션으로 돌아가기</a>
     <div class="credential-heading"><div class="detail-title"><span class="app-glyph">▷</span><div><p class="eyebrow">PLAYGROUND</p><h1>${escapeHtml(app.appname)}</h1><p class="mono">${escapeHtml(app.appcode)}</p></div></div><span class="security-chip">입력 Key 저장 안 함</span></div>
     ${detailTabs(app.id, 'playground')}
-    <div class="playground-grid"><section class="panel playground-request"><div class="credentials-intro"><div><h2>지식 기반 답변 실행</h2><p>현재 앱의 Key로 실제 <span class="mono">/knowledge/answers</span> API를 호출합니다.</p></div></div><form id="playground-form" class="form-grid"><label><span>API Key <b>*</b></span><input name="appkey" type="password" required autocomplete="off" spellcheck="false" placeholder="발급 시 복사한 API Key" /><small>Key는 이 입력란의 메모리에만 유지되며 저장되지 않습니다.</small></label><label><span>질문 <b>*</b></span><textarea name="query" required maxlength="4000" rows="6" placeholder="등록된 지식에 대해 질문하세요."></textarea></label><div class="form-grid two"><label><span>답변 형식</span><select name="answerStyle"><option value="concise">간결하게</option><option value="detailed">상세하게</option><option value="report">보고서 형식</option></select></label><label><span>검색 개수</span><select name="limit"><option value="3">3개</option><option value="5" selected>5개</option><option value="10">10개</option></select></label></div><div class="playground-options"><label><input name="strict" type="checkbox" checked /><span>근거가 없으면 답변하지 않기</span></label><label><input name="includeSources" type="checkbox" checked /><span>출처 포함</span></label></div><div id="playground-error" class="inline-error" hidden></div><div class="form-actions"><button class="button secondary" type="reset">초기화</button><button class="button primary" id="playground-submit" type="submit">▷ 답변 실행</button></div></form></section><section class="panel playground-response" aria-live="polite"><div class="playground-placeholder"><span>◇</span><h2>실행 결과</h2><p>질문을 실행하면 답변, 판정, 출처와 처리시간이 여기에 표시됩니다.</p></div></section></div>
+    <div class="playground-grid"><section class="panel playground-request"><div class="credentials-intro"><div><h2>지식 기반 답변 실행</h2><p>현재 앱의 API Key와 선택한 모델로 지식 기반 답변을 테스트합니다.</p></div></div><form id="playground-form" class="form-grid"><label><span>API Key <b>*</b></span><input name="appkey" type="password" required autocomplete="off" spellcheck="false" placeholder="발급 시 복사한 API Key" /><small>Key는 이 입력란의 메모리에만 유지되며 저장되지 않습니다.</small></label><label><span>질문 <b>*</b></span><textarea name="query" required maxlength="4000" rows="6" placeholder="등록된 지식에 대해 질문하세요."></textarea></label><div class="form-grid two"><label><span>답변 형식</span><select name="answerStyle"><option value="concise">간결하게</option><option value="detailed">상세하게</option><option value="report">보고서 형식</option></select></label><label><span>검색 개수</span><select name="limit"><option value="3">3개</option><option value="5" selected>5개</option><option value="10">10개</option></select></label></div>${modelSelectMarkup('modelId', app.defaultModelId, settings, true)}<div class="playground-options"><label><input name="strict" type="checkbox" checked /><span>근거가 없으면 답변하지 않기</span></label><label><input name="includeSources" type="checkbox" checked /><span>출처 포함</span></label></div><div id="playground-error" class="inline-error" hidden></div><div class="form-actions"><button class="button secondary" type="reset">초기화</button><button class="button primary" id="playground-submit" type="submit">▷ 답변 실행</button></div></form></section><section class="panel playground-response" aria-live="polite"><div class="playground-placeholder"><span>◇</span><h2>실행 결과</h2><p>질문을 실행하면 답변, 판정, 출처와 처리시간이 여기에 표시됩니다.</p></div></section></div>
     ${quickstartMarkup(app)}`;
 }
 
@@ -404,9 +548,9 @@ async function renderPlayground(appId) {
   document.title = 'Playground · HJ AI Console';
   view.innerHTML = `<a class="detail-back" href="/console/apps" data-link>← 애플리케이션으로 돌아가기</a><div class="panel">${loadingMarkup(false)}</div>`;
   try {
-    const app = await appsApi.get(appId);
+    const [app, settings] = await Promise.all([appsApi.get(appId), modelSettingsApi.get()]);
     document.title = `${app.appname} Playground · HJ AI Console`;
-    view.innerHTML = playgroundMarkup(app);
+    view.innerHTML = playgroundMarkup(app, settings);
   } catch (error) {
     view.innerHTML = `<a class="detail-back" href="/console/apps" data-link>← 애플리케이션으로 돌아가기</a><div class="panel">${errorMarkup(error, 'reload-playground')}</div>`;
   }
@@ -637,9 +781,96 @@ async function renderRequestLogs() {
   }
 }
 
+const memberPermissionLabels = {
+  'policies:read': '정책 원장 조회·검색', 'policies:write': '정책 개정 작성', 'policies:approve': '정책 승인·철회',
+  'apps:read': '앱·모델 조회 및 Playground', 'apps:write': '앱·모델 설정 변경',
+  'credentials:read': 'API Key 정보 조회', 'credentials:rotate': 'API Key 발급·회전',
+  'credentials:revoke': 'API Key 폐기', 'usage:read': '사용량 조회', 'logs:read': '요청 로그 조회',
+  'knowledge:read': '지식 조회', 'knowledge:write': '지식 관리', 'members:read': '멤버 조회',
+  'members:manage': '멤버 권한 관리', 'billing:read': '결제 조회', 'billing:manage': '결제 관리', 'audit:read': '활동·보안 조회',
+};
+
+const memberStatuses = {
+  ACTIVE: '승인됨', UNREGISTERED: '미승인', REMOVED: '권한 회수됨',
+  DISABLED: '비활성', ROLE_CHANGED: 'Works 역할 변경됨',
+};
+
+const memberRoles = { OWNER: '소유자', ADMIN: '관리자', MEMBER: '일반 사용자' };
+let memberPage = null;
+let memberEditor = null;
+let memberLoad = 0;
+
+function memberEditorMarkup(member, permissions) {
+  if (!member) return '';
+  const revoke = memberEditor.mode === 'revoke';
+  const choices = permissions.filter((permission) => permission !== 'members:manage' || member.membershipRole === 'ADMIN');
+  return `<section class="panel detail-card"><h2>${escapeHtml(member.displayName || '이름 미등록')} ${revoke ? '접근권한 회수' : 'Console 권한'}</h2>
+    <form id="member-permissions-form" class="form-grid">
+      ${revoke ? '<p>권한을 회수하면 이 멤버의 Console 세션이 종료됩니다.</p>' : `<fieldset class="playground-options"><legend>부여할 권한</legend>${choices.map((permission) => `<label><input name="permission" type="checkbox" value="${escapeHtml(permission)}" ${member.permissions.includes(permission) ? 'checked' : ''} /><span>${escapeHtml(memberPermissionLabels[permission] ?? permission)}</span></label>`).join('')}</fieldset>`}
+      <p class="inline-error" role="alert" hidden></p>
+      <div class="form-actions"><button type="button" class="button secondary" data-action="close-member-editor">취소</button><button type="submit" class="button primary">${revoke ? '권한 회수' : '권한 저장'}</button></div>
+    </form></section>`;
+}
+
+function memberRowMarkup(member, index) {
+  const profile = [member.department, member.position].filter(Boolean).join(' · ');
+  const permissions = member.permissions.map((permission) => memberPermissionLabels[permission] ?? permission);
+  return `<tr>
+    <td><div class="member-person">
+      <strong>${escapeHtml(member.displayName || '이름 미등록')}</strong>
+      ${profile ? `<small>${escapeHtml(profile)}</small>` : ''}
+      ${member.email ? `<small>${escapeHtml(member.email)}</small>` : ''}
+    </div></td>
+    <td>${escapeHtml(memberRoles[member.membershipRole] ?? member.membershipRole)}</td>
+    <td>${escapeHtml(memberStatuses[member.consoleStatus] ?? member.consoleStatus)}</td>
+    <td>${escapeHtml(permissions.join(', ') || '—')}</td>
+    <td><div class="member-actions">
+      ${member.canEdit ? `<button type="button" class="button secondary compact" data-action="edit-member" data-member-index="${index}">${member.consoleStatus === 'ACTIVE' ? '권한 편집' : '권한 부여'}</button>` : ''}
+      ${member.canRevoke ? `<button type="button" class="button secondary compact" data-action="revoke-member" data-member-index="${index}">회수</button>` : ''}
+    </div></td>
+  </tr>`;
+}
+
+function membersMarkup(page) {
+  const { company, source, worksEnabled, items, nextCursor, permissions } = page;
+  const editor = items.find((member) => member.userId === memberEditor?.userId);
+  const rows = items.map(memberRowMarkup).join('');
+  const title = source === 'works' ? '멤버' : 'Console 등록 멤버';
+  return `<div class="page-heading"><h1>멤버</h1>${worksEnabled ? `<button type="button" class="button secondary" data-action="switch-members-source">${source === 'works' ? 'Console 등록 멤버 보기' : '회사 전체 멤버 보기'}</button>` : ''}</div>
+    ${memberEditorMarkup(editor, permissions)}
+    <section class="panel detail-card"><h2 id="members-list-heading">${escapeHtml(company.name)} ${title}</h2>
+      ${worksEnabled ? '' : '<p>Works 회사 명단 연동을 설정하면 회사 사용자에게 새 권한을 부여할 수 있습니다.</p>'}
+      ${rows ? `<table class="app-table members-table" aria-labelledby="members-list-heading"><thead><tr><th scope="col">이름 · 소속</th><th scope="col">Works 역할</th><th scope="col">Console 접근</th><th scope="col">Console 권한</th><th scope="col">관리</th></tr></thead><tbody>${rows}</tbody></table>` : '<p>표시할 멤버가 없습니다.</p>'}
+      ${nextCursor ? '<button type="button" class="button secondary" data-action="load-more-members">더 보기</button>' : ''}</section>`;
+}
+
+async function renderMembers(source = 'works', cursor) {
+  const load = ++memberLoad;
+  breadcrumb.textContent = '멤버';
+  document.title = '멤버 · HJ AI Console';
+  if (!cursor) {
+    memberPage = null;
+    memberEditor = null;
+    view.innerHTML = '<div class="panel detail-card" role="status">회사 멤버를 불러오는 중입니다.</div>';
+  }
+  try {
+    const page = await membersApi.list(source, cursor);
+    if (load !== memberLoad || route().name !== 'members') return;
+    if (cursor && memberPage?.source === page.source) page.items = [...new Map([...memberPage.items, ...page.items].map((item) => [item.userId, item])).values()];
+    memberPage = page;
+    view.innerHTML = membersMarkup(page);
+  } catch (error) {
+    if (load !== memberLoad || route().name !== 'members') return;
+    view.innerHTML = `<div class="panel detail-card">${errorMarkup(error, source === 'works' ? 'reload-members' : 'show-console-members')}${source === 'works' && error.status !== 401 && error.status !== 403 ? '<button type="button" class="button secondary" data-action="show-console-members">Console 등록 멤버 보기</button>' : ''}</div>`;
+  }
+}
+
 const auditEventLabels = {
+  CONSOLE_MEMBER_PERMISSIONS_UPDATED: '멤버 권한 변경',
+  CONSOLE_MEMBER_ACCESS_REVOKED: '멤버 접근 회수',
   CONSOLE_APP_CREATED: '앱 생성',
   CONSOLE_APP_UPDATED: '앱 설정 변경',
+  CONSOLE_GENERATION_MODELS_UPDATED: '조직 모델 설정 변경',
   CONSOLE_APPKEY_ISSUED: 'API Key 발급',
   CONSOLE_APPKEY_ROTATED: 'API Key 회전',
   CONSOLE_APPKEY_REVOKED: 'API Key 폐기',
@@ -726,11 +957,11 @@ async function renderRequestLogDetail(logId) {
   }
 }
 
-function renderPlaygroundResult(result, elapsedMs) {
+function renderPlaygroundResult(result, elapsedMs, appId) {
   const target = document.querySelector('.playground-response');
   if (!target) return;
   const sources = Array.isArray(result.sources) ? result.sources : [];
-  target.innerHTML = `<div class="response-heading"><div><p class="eyebrow">RESULT</p><h2>${result.answerable ? '답변 완료' : '답변 불가'}</h2></div><span class="status ${result.answerable ? '' : 'inactive'}">${escapeHtml(result.answerStatus ?? 'unknown')}</span></div><div class="answer-copy">${escapeHtml(result.answer ?? result.response ?? '응답 내용이 없습니다.')}</div><dl class="response-metrics"><div><dt>전체 처리</dt><dd>${Number(result.latencyMs ?? elapsedMs).toLocaleString()} ms</dd></div><div><dt>검색 결과</dt><dd>${Number(result.retrieval?.count ?? sources.length)}개</dd></div><div><dt>Request ID</dt><dd class="mono">${escapeHtml(result.requestId ?? '—')}</dd></div></dl><div class="source-list"><h3>사용한 출처</h3>${sources.length ? sources.map((source) => `<article><strong>${escapeHtml(source.fileName ?? source.title ?? `출처 ${source.index}`)}</strong><span>유사도 ${Number(source.score ?? 0).toFixed(3)}</span>${source.content ? `<p>${escapeHtml(source.content)}</p>` : ''}</article>`).join('') : '<p class="muted-copy">응답에 포함된 출처가 없습니다.</p>'}</div>`;
+  target.innerHTML = `<div class="response-heading"><div><p class="eyebrow">RESULT</p><h2>${result.answerable ? '답변 완료' : '답변 불가'}</h2></div><span class="status ${result.answerable ? '' : 'inactive'}">${escapeHtml(result.answerStatus ?? 'unknown')}</span></div><div class="answer-copy">${escapeHtml(result.answer ?? result.response ?? '응답 내용이 없습니다.')}</div><dl class="response-metrics"><div><dt>전체 처리</dt><dd>${Number(result.latencyMs ?? elapsedMs).toLocaleString()} ms</dd></div><div><dt>검색 결과</dt><dd>${Number(result.retrieval?.count ?? sources.length)}개</dd></div><div><dt>Request ID</dt><dd class="mono">${escapeHtml(result.requestId ?? '—')}</dd></div></dl><div class="source-list"><h3>사용한 출처</h3>${sources.length ? sources.map((source) => `<article><strong>${escapeHtml(source.fileName ?? source.title ?? `출처 ${source.index}`)}</strong><span>유사도 ${Number(source.score ?? 0).toFixed(3)}</span>${source.sourceType === 'KNOWLEDGE_DOCUMENT' && source.fileId && source.chunkId ? `<a target="_blank" rel="noopener" href="${escapeHtml(sourceUrl(appId, source.fileId, { chunkId: source.chunkId }))}">인용 원문 열기</a>` : ''}${source.content ? `<p>${escapeHtml(source.content)}</p>` : ''}</article>`).join('') : '<p class="muted-copy">응답에 포함된 출처가 없습니다.</p>'}</div>`;
 }
 
 function openCredentialDialog(mode, appId) {
@@ -768,6 +999,8 @@ function openRevokeDialog(appId, credentialId) {
 }
 
 function route() {
+  if (/^\/console\/members\/?$/i.test(window.location.pathname)) return { name: 'members' };
+  if (/^\/console\/settings\/?$/i.test(window.location.pathname)) return { name: 'settings' };
   if (/^\/console\/?$/i.test(window.location.pathname)) {
     return { name: 'home' };
   }
@@ -789,6 +1022,8 @@ function route() {
   if (/^\/console\/usage\/?$/i.test(window.location.pathname)) {
     return { name: 'usage' };
   }
+  const policies = window.location.pathname.match(/^\/console\/apps\/([0-9a-f-]+)\/policies\/?$/i);
+  if (policies) return { name: 'policies', appId: policies[1] };
   const playground = window.location.pathname.match(
     /^\/console\/apps\/([0-9a-f-]+)\/playground\/?$/i,
   );
@@ -797,6 +1032,8 @@ function route() {
     /^\/console\/apps\/([0-9a-f-]+)\/knowledge\/?$/i,
   );
   if (knowledge) return { name: 'knowledge', appId: knowledge[1] };
+  const source = window.location.pathname.match(/^\/console\/apps\/([0-9a-f-]+)\/knowledge\/source\/([0-9a-f-]+)\/?$/i);
+  if (source) return { name: 'knowledge-source', appId: source[1], fileId: source[2] };
   const credentials = window.location.pathname.match(
     /^\/console\/apps\/([0-9a-f-]+)\/credentials\/?$/i,
   );
@@ -811,18 +1048,33 @@ async function renderRoute() {
   const current = route();
   setActiveNavigation(current.name);
   if (current.name === 'home') await renderHome();
+  else if (current.name === 'members') await renderMembers();
+  else if (current.name === 'settings') await renderModelSettings();
   else if (current.name === 'audit') await renderAudit();
   else if (current.name === 'request-log-detail')
     await renderRequestLogDetail(current.logId);
   else if (current.name === 'request-logs') await renderRequestLogs();
   else if (current.name === 'usage') await renderUsage();
+  else if (current.name === 'policies') {
+    breadcrumb.textContent = '정책 관리';
+    document.title = '정책 관리 · HJ AI Console';
+    await renderPolicyLedger(view, current.appId, detailTabs(current.appId, 'policies'));
+  }
   else if (current.name === 'playground') await renderPlayground(current.appId);
   else if (current.name === 'knowledge') await renderKnowledge(current.appId);
+  else if (current.name === 'knowledge-source') await renderKnowledgeSource(current.appId, current.fileId);
   else if (current.name === 'credentials')
     await renderCredentials(current.appId);
   else if (current.name === 'detail') await renderDetail(current.appId);
   else await renderList();
 }
+
+view.addEventListener('change', (event) => {
+  const input = event.target;
+  if (input.name === 'restrictModels' && input.form?.id === 'model-settings-form') {
+    input.form.querySelector('#organization-model-choices').disabled = !input.checked;
+  }
+});
 
 view.addEventListener('click', (event) => {
   const link = event.target.closest('[data-link]');
@@ -843,7 +1095,26 @@ view.addEventListener('click', (event) => {
     );
     return;
   }
-  const action = event.target.closest('[data-action]')?.dataset.action;
+  const actionElement = event.target.closest('[data-action]');
+  const action = actionElement?.dataset.action;
+  if (action === 'reload-members') void renderMembers();
+  if (action === 'show-console-members') void renderMembers('console');
+  if (action === 'switch-members-source' && memberPage) void renderMembers(memberPage.source === 'works' ? 'console' : 'works');
+  if (action === 'load-more-members' && memberPage?.nextCursor) {
+    actionElement.disabled = true;
+    void renderMembers(memberPage.source, memberPage.nextCursor);
+  }
+  if ((action === 'edit-member' || action === 'revoke-member') && memberPage) {
+    const member = memberPage.items[actionElement.dataset.memberIndex];
+    if (!member) return;
+    memberEditor = { userId: member.userId, mode: action === 'edit-member' ? 'edit' : 'revoke' };
+    view.innerHTML = membersMarkup(memberPage);
+    view.querySelector('#member-permissions-form button')?.focus();
+  }
+  if (action === 'close-member-editor' && memberPage) {
+    memberEditor = null;
+    view.innerHTML = membersMarkup(memberPage);
+  }
   if (action === 'create') {
     createError.hidden = true;
     createForm.reset();
@@ -854,6 +1125,7 @@ view.addEventListener('click', (event) => {
   if (action === 'reload-home') void renderHome();
   if (action === 'reload-audit') void renderAudit();
   if (action === 'reload-detail') void renderRoute();
+  if (action === 'reload-model-settings') void renderRoute();
   if (action === 'reload-credentials') void renderRoute();
   if (action === 'reload-playground') void renderRoute();
   if (action === 'reload-knowledge') void renderRoute();
@@ -907,7 +1179,7 @@ view.addEventListener('click', (event) => {
     const current = route();
     if (current.name !== 'knowledge' || !state.knowledgeSelectedFileId) return;
     if (action === 'reload-knowledge-jobs') {
-      void selectKnowledgeFile(current.appId, state.knowledgeSelectedFileId);
+      void renderKnowledge(current.appId);
       return;
     }
     const button = event.target.closest('button');
@@ -997,6 +1269,32 @@ view.addEventListener('change', (event) => {
 });
 
 view.addEventListener('submit', async (event) => {
+  if (event.target.id === 'member-permissions-form') {
+    event.preventDefault();
+    if (!memberPage || !memberEditor) return;
+    const { source } = memberPage;
+    const { userId, mode } = memberEditor;
+    const form = event.target;
+    const submit = form.querySelector('button[type="submit"]');
+    const errorBox = form.querySelector('.inline-error');
+    submit.disabled = true;
+    errorBox.hidden = true;
+    try {
+      if (mode === 'revoke') await membersApi.revoke(userId);
+      else {
+        const permissions = new FormData(form).getAll('permission');
+        if (!permissions.length) throw new Error('권한을 하나 이상 선택하세요.');
+        await membersApi.update(userId, permissions);
+      }
+      showToast(mode === 'revoke' ? 'Console 접근권한을 회수했습니다.' : 'Console 권한을 저장했습니다.');
+      if (route().name === 'members') await renderMembers(source);
+    } catch (error) {
+      errorBox.textContent = error.message;
+      errorBox.hidden = false;
+      submit.disabled = false;
+    }
+    return;
+  }
   if (event.target.id === 'knowledge-upload-form') {
     event.preventDefault();
     const current = route();
@@ -1102,6 +1400,8 @@ view.addEventListener('submit', async (event) => {
   }
   if (event.target.id === 'playground-form') {
     event.preventDefault();
+    const current = route();
+    if (current.name !== 'playground') return;
     const form = event.target;
     const submit = form.querySelector('#playground-submit');
     const errorBox = form.querySelector('#playground-error');
@@ -1121,8 +1421,9 @@ view.addEventListener('submit', async (event) => {
         strict: data.has('strict'),
         includeSources: data.has('includeSources'),
         includeSourceContent: false,
-      });
-      renderPlaygroundResult(result, Math.round(performance.now() - startedAt));
+        ...(data.get('modelId') ? { modelId: data.get('modelId') } : {}),
+      }, current.appId);
+      renderPlaygroundResult(result, Math.round(performance.now() - startedAt), current.appId);
     } catch (error) {
       errorBox.textContent = error.message;
       errorBox.hidden = false;
@@ -1130,6 +1431,27 @@ view.addEventListener('submit', async (event) => {
     } finally {
       submit.disabled = false;
       submit.textContent = '▷ 답변 실행';
+    }
+    return;
+  }
+  if (event.target.id === 'model-settings-form') {
+    event.preventDefault();
+    const form = event.target;
+    const submit = form.querySelector('button[type="submit"]');
+    const errorBox = form.querySelector('#model-settings-error');
+    submit.disabled = true;
+    errorBox.hidden = true;
+    try {
+      const data = new FormData(form);
+      const modelIds = data.has('restrictModels') ? data.getAll('modelId') : [];
+      if (data.has('restrictModels') && !modelIds.length) throw new Error('모델을 하나 이상 선택하세요.');
+      await modelSettingsApi.update(modelIds);
+      showToast('조직 모델 설정을 저장했습니다.');
+      if (route().name === 'settings') await renderModelSettings();
+    } catch (error) {
+      errorBox.textContent = error.message;
+      errorBox.hidden = false;
+      submit.disabled = false;
     }
     return;
   }
@@ -1145,12 +1467,18 @@ view.addEventListener('submit', async (event) => {
   errorBox.hidden = true;
   try {
     const data = new FormData(form);
+    const model = data.get('defaultModelId');
+    const chat = data.get('chatEnabled');
+    const currentChat = form.elements?.namedItem('chatEnabled')?.dataset.currentChat;
+    const currentModel = form.elements?.namedItem('defaultModelId')?.dataset.currentModel;
     await appsApi.update(current.appId, {
       appname: data.get('appname').trim(),
       remark: data.get('remark').trim(),
       status: data.get('status'),
+      ...(typeof chat === 'string' && chat !== currentChat ? { chatEnabled: chat === 'true' } : {}),
       monthlyRequestLimit: parseMonthlyLimit(data.get('monthlyRequestLimit')),
       monthlyTokenLimit: parseMonthlyLimit(data.get('monthlyTokenLimit')),
+      ...(typeof model === 'string' && model !== currentModel ? { defaultModelId: model || null } : {}),
     });
     showToast('앱 설정을 저장했습니다.');
     await renderDetail(current.appId);
@@ -1170,6 +1498,7 @@ createForm.addEventListener('submit', async (event) => {
   try {
     const data = new FormData(createForm);
     const app = await appsApi.create({
+      chatEnabled: data.get('chatEnabled') === 'true',
       appname: data.get('appname').trim(),
       remark: data.get('remark').trim() || undefined,
     });

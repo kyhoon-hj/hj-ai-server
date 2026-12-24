@@ -39,6 +39,7 @@ COPY --chown=nestjs:nodejs prisma.config.ts ./prisma.config.ts
 COPY --chown=nestjs:nodejs config/start-container.mjs ./config/start-container.mjs
 COPY --chown=nestjs:nodejs console-web ./console-web
 COPY --chown=nestjs:nodejs scripts/provision-console-pilot.mjs ./scripts/provision-console-pilot.mjs
+COPY --chown=nestjs:nodejs scripts/check-console-smoke.mjs ./scripts/check-console-smoke.mjs
 
 USER nestjs
 EXPOSE 11000

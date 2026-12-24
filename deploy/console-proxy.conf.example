@@ -5,6 +5,7 @@ location = /console/auth/callback {
     proxy_pass http://127.0.0.1:11003;
     proxy_set_header Host $host;
     proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_hide_header Referrer-Policy;
     add_header Referrer-Policy no-referrer always;
 }
 location ~ ^/(console(?:/|$)|console-assets/|console-api/|console-playground-api/) {
@@ -13,6 +14,9 @@ location ~ ^/(console(?:/|$)|console-assets/|console-api/|console-playground-api
     proxy_set_header Host $host;
     proxy_set_header X-Forwarded-Proto $scheme;
     proxy_read_timeout 130s;
+    proxy_hide_header Referrer-Policy;
+    proxy_hide_header X-Content-Type-Options;
+    proxy_hide_header Content-Security-Policy;
     add_header Referrer-Policy no-referrer always;
     add_header X-Content-Type-Options nosniff always;
     add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" always;

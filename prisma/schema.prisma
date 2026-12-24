@@ -110,6 +110,7 @@ model AppInfo {
   appcode                          String                 @unique
   allowedAccessLevels              KnowledgeAccessLevel[] @default([]) @map("allowed_access_levels")
   status                           String                 @default("active")
+  chatEnabled                      Boolean                @default(false) @map("chat_enabled")
   s3Prefix                         String?                @map("s3_prefix")
   defaultModelId                   String?                @map("default_model_id")
   defaultEmbeddingModelId          String?                @map("default_embedding_model_id")
@@ -122,6 +123,7 @@ model AppInfo {
   createat                         DateTime               @default(now())
   updateat                         DateTime               @updatedAt
   consoleOwnership                 ConsoleAppOwnership?
+  amanoPolicies                    AmanoPolicyDocument[]
   appkeyIssuedBy                   ConsoleIdentity?       @relation("CurrentAppKeyIssuedBy", fields: [appkeyIssuedByIdentityId], references: [id], onDelete: Restrict)
   previousAppkeyIssuedBy           ConsoleIdentity?       @relation("PreviousAppKeyIssuedBy", fields: [previousAppkeyIssuedByIdentityId], references: [id], onDelete: Restrict)
 
@@ -135,6 +137,7 @@ model ConsoleOrganization {
   displayName         String                    @map("display_name") @db.VarChar(200)
   status              ConsoleOrganizationStatus @default(ACTIVE)
   planCode            String?                   @map("plan_code") @db.VarChar(64)
+  generationModelIds  String[]                  @default([]) @map("generation_model_ids")
   monthlyRequestLimit Int?                      @map("monthly_request_limit")
   monthlyTokenLimit   Int?                      @map("monthly_token_limit")
   createdAt           DateTime                  @default(now()) @map("created_at")
@@ -145,6 +148,7 @@ model ConsoleOrganization {
   apps                 ConsoleAppOwnership[]
   auditEvents          SecurityAuditEvent[]
   usageReservations    ConsoleUsageReservation[]
+  amanoPolicies        AmanoPolicyDocument[]
   usageThresholdEvents ConsoleUsageThresholdEvent[]
 
   @@index([status])
@@ -207,6 +211,9 @@ model ConsoleSession {
   membershipId String   @map("membership_id") @db.Uuid
   worksRole    ConsoleWorksMembershipRole @map("works_role")
   expiresAt    DateTime @map("expires_at")
+  worksBindingId String? @map("works_binding_id") @db.Uuid
+  worksDisplayName String? @map("works_display_name")
+  worksCompanyName String? @map("works_company_name")
   createdAt    DateTime @default(now()) @map("created_at")
   membership   ConsoleMembership @relation(fields: [membershipId], references: [id], onDelete: Restrict)
 
@@ -260,6 +267,92 @@ model ConsoleUsageReservation {
   @@index([appcode, periodKey, state])
   @@index([organizationId, periodKey, state])
   @@map("console_usage_reservation")
+}
+
+model AmanoPolicyDocument {
+  id             String @id @default(uuid()) @db.Uuid
+  appId          String @db.Uuid
+  organizationId String @db.Uuid
+  policyId       String
+  app            AppInfo @relation(fields:[appId], references:[id], onDelete:Restrict, onUpdate:NoAction)
+  organization   ConsoleOrganization @relation(fields:[organizationId], references:[id], onDelete:Restrict, onUpdate:NoAction)
+  parkingId      String
+  productCode    String?
+  searchTerms    String[]
+  synthetic      Boolean
+  createdBy      String
+  createdAt      DateTime @default(now())
+  revisions      AmanoPolicyRevision[]
+
+  @@unique([appId, organizationId, policyId])
+  @@unique([id, appId, organizationId])
+  @@index([appId, organizationId, parkingId, productCode], map:"amano_policy_document_scope_idx")
+  @@map("amano_policy_document")
+}
+
+model AmanoPolicyRevision {
+  id               String @id @default(uuid()) @db.Uuid
+  documentId       String @db.Uuid
+  appId            String @db.Uuid
+  organizationId   String @db.Uuid
+  document         AmanoPolicyDocument @relation(fields:[documentId,appId,organizationId], references:[id,appId,organizationId], onDelete: Restrict, onUpdate:NoAction)
+  revisionId       String
+  previousRevisionId String?
+  previous AmanoPolicyRevision? @relation("policy_predecessor",fields:[documentId,previousRevisionId],references:[documentId,revisionId],onDelete:NoAction,onUpdate:NoAction)
+  successors AmanoPolicyRevision[] @relation("policy_predecessor")
+  sourceId         String
+  sourceLocation   String
+  content          String
+  contentHash      String @db.Char(64)
+  originalBytes    Bytes
+  originalHash     String @db.Char(64)
+  knowledgeSource  Json?
+  changeReason     String
+  fromMs           BigInt
+  toMs             BigInt?
+  status           String @default("DRAFT")
+  createdBy        String
+  createdAt        DateTime @default(now())
+  approvedBy       String?
+  approvedAt       DateTime?
+  closedAtMs       BigInt?
+  closedByRevisionId String?
+  withdrawnBy      String?
+  withdrawnAt      DateTime?
+  withdrawalReason String?
+
+  @@unique([documentId, revisionId])
+  @@unique([appId, organizationId, sourceId])
+  @@map("amano_policy_revision")
+}
+
+model AmanoOperation {
+  id            String   @id @default(uuid()) @db.Uuid
+  appId         String   @db.Uuid
+  operationId   String
+  jobId         String
+  scopeHash     String   @db.Char(64)
+  inputHash     String   @db.Char(64)
+  kind          String
+  status        String
+  requestId     String
+  executions    Int      @default(0)
+  deadlineEpochMs BigInt?
+  body          Json
+  createdAt     DateTime @default(now())
+  settlement    AmanoSettlement?
+
+  @@unique([appId, operationId])
+  @@map("amano_operation")
+}
+
+model AmanoSettlement {
+  operationKey String         @id @db.Uuid
+  totalTokens  Int
+  createdAt    DateTime       @default(now())
+  operation    AmanoOperation @relation(fields: [operationKey], references: [id], onDelete: Restrict)
+
+  @@map("amano_settlement")
 }
 
 model ConsoleUsageThresholdEvent {

@@ -91,6 +91,7 @@ describe('ConsoleAppsService organization ownership contract', () => {
         $transaction: transaction,
       } as never,
       { recordConsole } as never,
+      {} as never,
     );
     return {
       service,

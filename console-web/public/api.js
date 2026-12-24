@@ -91,11 +91,35 @@ export const credentialsApi = {
     ),
 };
 
+export const modelSettingsApi = {
+  get: () => consoleRequest('/console-api/v1/model-settings'),
+  update: (modelIds) => consoleRequest('/console-api/v1/model-settings', { method: 'PATCH', body: { modelIds } }),
+};
+
+export const membersApi = {
+  list: (source = 'works', cursor) => {
+    const query = new URLSearchParams({ source });
+    if (cursor) query.set('cursor', cursor);
+    return consoleRequest(`/console-api/v1/members?${query}`);
+  },
+  update: (userId, permissions) => consoleRequest(
+    `/console-api/v1/members/${encodeURIComponent(userId)}/permissions`,
+    { method: 'PUT', body: { permissions } },
+  ),
+  revoke: (userId) => consoleRequest(
+    `/console-api/v1/members/${encodeURIComponent(userId)}/permissions`,
+    { method: 'DELETE' },
+  ),
+};
+
 export const playgroundApi = {
-  answer: (appkey, input) =>
+  answer: (appkey, input, appId) =>
     consoleRequest('/console-playground-api/knowledge/answers', {
       method: 'POST',
-      headers: { 'x-console-playground-appkey': appkey },
+      headers: {
+        'x-console-playground-appkey': appkey,
+        ...(appId ? { 'x-console-playground-app-id': appId } : {}),
+      },
       body: input,
     }),
 };
@@ -106,6 +130,8 @@ export const knowledgeApi = {
     consoleRequest(`/console-api/v1/apps/${encodeURIComponent(appId)}/knowledge/files${includeArchived ? '?includeArchived=true' : ''}`),
   get: (appId, fileId) =>
     consoleRequest(`/console-api/v1/apps/${encodeURIComponent(appId)}/knowledge/files/${encodeURIComponent(fileId)}`),
+  source: (appId, fileId, position) =>
+    consoleRequest(`/console-api/v1/apps/${encodeURIComponent(appId)}/knowledge/files/${encodeURIComponent(fileId)}/source?${new URLSearchParams(position)}`),
   upload: (appId, file) => {
     const formData = new FormData();
     formData.append('file', file);

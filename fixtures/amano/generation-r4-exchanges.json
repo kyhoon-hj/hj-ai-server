@@ -1,0 +1,1108 @@
+{
+  "generation": {
+    "contractVersion": "s1-synthetic-r4",
+    "jobId": "synthetic-job-001",
+    "operationId": "synthetic-generation-01",
+    "question": "시험 주문의 결제 및 환불 내역을 확인해 주세요.",
+    "tradeFacts": {
+      "synthetic": true,
+      "schemaVersion": "amano-trade-facts-mock-v1",
+      "target": {
+        "kind": "ORDER",
+        "reference": "synthetic-order-a"
+      },
+      "verifiedFacts": [
+        {
+          "factId": "synthetic-order-a:ORDER_STATUS",
+          "kind": "ORDER_STATUS",
+          "evidenceId": "synthetic-order-a:P03:purchase",
+          "availability": "AVAILABLE",
+          "value": "COMPLETED",
+          "unit": "CODE"
+        },
+        {
+          "factId": "synthetic-order-a:ORDER_FINAL_AMOUNT",
+          "kind": "ORDER_FINAL_AMOUNT",
+          "evidenceId": "synthetic-order-a:P03:purchase",
+          "availability": "AVAILABLE",
+          "value": 0,
+          "unit": "CURRENCY",
+          "currency": "KRW"
+        },
+        {
+          "factId": "synthetic-order-a:PAYMENT_AMOUNT",
+          "kind": "PAYMENT_AMOUNT",
+          "evidenceId": "synthetic-order-a:P03:payment",
+          "availability": "TRUNCATED",
+          "value": 0,
+          "unit": "CURRENCY",
+          "currency": "KRW"
+        }
+      ],
+      "evidence": [
+        {
+          "evidenceId": "synthetic-order-a:P03:purchase",
+          "sourceSystem": "PARKINGHUB_MOCK",
+          "sourceApi": "P03",
+          "section": "purchase",
+          "availability": "AVAILABLE",
+          "fetchedAt": "2026-11-23T00:00:00.000Z",
+          "checkedAt": "2026-11-20T00:00:00Z",
+          "sourceVersion": "synthetic-order-v2",
+          "targetRef": "synthetic-order-a"
+        },
+        {
+          "evidenceId": "synthetic-order-a:P03:payment",
+          "sourceSystem": "PARKINGHUB_MOCK",
+          "sourceApi": "P03",
+          "section": "payment",
+          "availability": "TRUNCATED",
+          "fetchedAt": "2026-11-23T00:00:00.000Z",
+          "checkedAt": "2026-11-20T00:00:00Z",
+          "sourceVersion": "synthetic-order-v2",
+          "targetRef": "synthetic-order-a"
+        },
+        {
+          "evidenceId": "synthetic-order-a:P03:refund",
+          "sourceSystem": "PARKINGHUB_MOCK",
+          "sourceApi": "P03",
+          "section": "refund",
+          "availability": "UNAVAILABLE",
+          "fetchedAt": "2026-11-23T00:00:00.000Z",
+          "checkedAt": "2026-11-20T00:00:00Z",
+          "sourceVersion": "synthetic-order-v2",
+          "targetRef": "synthetic-order-a"
+        }
+      ],
+      "unknownFacts": [
+        {
+          "kind": "PAYMENT_STATUS",
+          "reason": "TRUNCATED",
+          "evidenceId": "synthetic-order-a:P03:payment",
+          "unknownId": "synthetic-order-a:unknown:PAYMENT_STATUS"
+        },
+        {
+          "kind": "REFUND_STATUS",
+          "reason": "SOURCE_UNAVAILABLE",
+          "evidenceId": "synthetic-order-a:P03:refund",
+          "unknownId": "synthetic-order-a:unknown:REFUND_STATUS"
+        },
+        {
+          "kind": "REFUND_AMOUNT",
+          "reason": "SOURCE_UNAVAILABLE",
+          "evidenceId": "synthetic-order-a:P03:refund",
+          "unknownId": "synthetic-order-a:unknown:REFUND_AMOUNT"
+        }
+      ]
+    },
+    "policyRefs": [
+      {
+        "revisionId": "payment-r2",
+        "effectiveFrom": "2026-11-01T00:00:00+09:00",
+        "effectiveTo": null,
+        "sourceLocation": "합성 결제·환불 안내 제1항",
+        "policyId": "synthetic-payment-policy",
+        "parkingId": "synthetic-parking-001",
+        "approval": "APPROVED",
+        "sourceId": "payment-r2-section-1",
+        "contentHash": "34e3388f2ea79c1793c1edcd121ad41a63e5cd06a411c4ed1a04be9d0f26eabc"
+      }
+    ]
+  },
+  "zeroGeneration": {
+    "contractVersion": "s1-synthetic-r4",
+    "jobId": "synthetic-job-001",
+    "operationId": "synthetic-generation-zero",
+    "question": "시험 주문의 결제 및 환불 내역을 확인해 주세요.",
+    "tradeFacts": {
+      "synthetic": true,
+      "schemaVersion": "amano-trade-facts-mock-v1",
+      "target": {
+        "kind": "ORDER",
+        "reference": "synthetic-order-a"
+      },
+      "verifiedFacts": [
+        {
+          "factId": "synthetic-order-a:ORDER_STATUS",
+          "kind": "ORDER_STATUS",
+          "evidenceId": "synthetic-order-a:P03:purchase",
+          "availability": "AVAILABLE",
+          "value": "COMPLETED",
+          "unit": "CODE"
+        },
+        {
+          "factId": "synthetic-order-a:ORDER_FINAL_AMOUNT",
+          "kind": "ORDER_FINAL_AMOUNT",
+          "evidenceId": "synthetic-order-a:P03:purchase",
+          "availability": "AVAILABLE",
+          "value": 0,
+          "unit": "CURRENCY",
+          "currency": "KRW"
+        },
+        {
+          "factId": "synthetic-order-a:PAYMENT_AMOUNT",
+          "kind": "PAYMENT_AMOUNT",
+          "evidenceId": "synthetic-order-a:P03:payment",
+          "availability": "TRUNCATED",
+          "value": 0,
+          "unit": "CURRENCY",
+          "currency": "KRW"
+        }
+      ],
+      "evidence": [
+        {
+          "evidenceId": "synthetic-order-a:P03:purchase",
+          "sourceSystem": "PARKINGHUB_MOCK",
+          "sourceApi": "P03",
+          "section": "purchase",
+          "availability": "AVAILABLE",
+          "fetchedAt": "2026-11-23T00:00:00.000Z",
+          "checkedAt": "2026-11-20T00:00:00Z",
+          "sourceVersion": "synthetic-order-v2",
+          "targetRef": "synthetic-order-a"
+        },
+        {
+          "evidenceId": "synthetic-order-a:P03:payment",
+          "sourceSystem": "PARKINGHUB_MOCK",
+          "sourceApi": "P03",
+          "section": "payment",
+          "availability": "TRUNCATED",
+          "fetchedAt": "2026-11-23T00:00:00.000Z",
+          "checkedAt": "2026-11-20T00:00:00Z",
+          "sourceVersion": "synthetic-order-v2",
+          "targetRef": "synthetic-order-a"
+        },
+        {
+          "evidenceId": "synthetic-order-a:P03:refund",
+          "sourceSystem": "PARKINGHUB_MOCK",
+          "sourceApi": "P03",
+          "section": "refund",
+          "availability": "UNAVAILABLE",
+          "fetchedAt": "2026-11-23T00:00:00.000Z",
+          "checkedAt": "2026-11-20T00:00:00Z",
+          "sourceVersion": "synthetic-order-v2",
+          "targetRef": "synthetic-order-a"
+        }
+      ],
+      "unknownFacts": [
+        {
+          "kind": "PAYMENT_STATUS",
+          "reason": "TRUNCATED",
+          "evidenceId": "synthetic-order-a:P03:payment",
+          "unknownId": "synthetic-order-a:unknown:PAYMENT_STATUS"
+        },
+        {
+          "kind": "REFUND_STATUS",
+          "reason": "SOURCE_UNAVAILABLE",
+          "evidenceId": "synthetic-order-a:P03:refund",
+          "unknownId": "synthetic-order-a:unknown:REFUND_STATUS"
+        },
+        {
+          "kind": "REFUND_AMOUNT",
+          "reason": "SOURCE_UNAVAILABLE",
+          "evidenceId": "synthetic-order-a:P03:refund",
+          "unknownId": "synthetic-order-a:unknown:REFUND_AMOUNT"
+        }
+      ]
+    },
+    "policyRefs": [
+      {
+        "revisionId": "payment-r2",
+        "effectiveFrom": "2026-11-01T00:00:00+09:00",
+        "effectiveTo": null,
+        "sourceLocation": "합성 결제·환불 안내 제1항",
+        "policyId": "synthetic-payment-policy",
+        "parkingId": "synthetic-parking-001",
+        "approval": "APPROVED",
+        "sourceId": "payment-r2-section-1",
+        "contentHash": "34e3388f2ea79c1793c1edcd121ad41a63e5cd06a411c4ed1a04be9d0f26eabc"
+      }
+    ]
+  },
+  "accepted": {
+    "contractVersion": "s1-synthetic-r4",
+    "jobId": "synthetic-job-001",
+    "operationId": "synthetic-generation-01",
+    "status": "ACCEPTED",
+    "usage": {
+      "status": "UNKNOWN",
+      "totalTokens": null
+    },
+    "kind": "GENERATION"
+  },
+  "running": {
+    "contractVersion": "s1-synthetic-r4",
+    "jobId": "synthetic-job-001",
+    "operationId": "synthetic-generation-01",
+    "status": "RUNNING",
+    "usage": {
+      "status": "UNKNOWN",
+      "totalTokens": null
+    },
+    "kind": "GENERATION"
+  },
+  "completed": {
+    "contractVersion": "s1-synthetic-r4",
+    "jobId": "synthetic-job-001",
+    "operationId": "synthetic-generation-01",
+    "status": "COMPLETED",
+    "usage": {
+      "status": "CONFIRMED",
+      "totalTokens": 27
+    },
+    "kind": "GENERATION",
+    "result": {
+      "sentences": [
+        {
+          "text": "시험 주문에서 확인된 결제액은 0원입니다.",
+          "factIds": [
+            "synthetic-order-a:PAYMENT_AMOUNT"
+          ],
+          "sourceIds": [
+            "payment-r2-section-1"
+          ],
+          "unknownIds": []
+        },
+        {
+          "text": "환불 금액은 확인할 수 없습니다.",
+          "factIds": [],
+          "sourceIds": [
+            "payment-r2-section-1"
+          ],
+          "unknownIds": [
+            "synthetic-order-a:unknown:REFUND_AMOUNT"
+          ]
+        }
+      ],
+      "modelVersion": "synthetic-model-v1",
+      "promptVersion": "synthetic-prompt-v1"
+    }
+  },
+  "zeroAccepted": {
+    "contractVersion": "s1-synthetic-r4",
+    "jobId": "synthetic-job-001",
+    "operationId": "synthetic-generation-zero",
+    "status": "ACCEPTED",
+    "usage": {
+      "status": "UNKNOWN",
+      "totalTokens": null
+    },
+    "kind": "GENERATION"
+  },
+  "confirmedZero": {
+    "contractVersion": "s1-synthetic-r4",
+    "jobId": "synthetic-job-001",
+    "operationId": "synthetic-generation-zero",
+    "status": "COMPLETED",
+    "usage": {
+      "status": "CONFIRMED",
+      "totalTokens": 0
+    },
+    "kind": "GENERATION",
+    "result": {
+      "sentences": [
+        {
+          "text": "시험 주문에서 확인된 결제액은 0원입니다.",
+          "factIds": [
+            "synthetic-order-a:PAYMENT_AMOUNT"
+          ],
+          "sourceIds": [
+            "payment-r2-section-1"
+          ],
+          "unknownIds": []
+        },
+        {
+          "text": "환불 금액은 확인할 수 없습니다.",
+          "factIds": [],
+          "sourceIds": [
+            "payment-r2-section-1"
+          ],
+          "unknownIds": [
+            "synthetic-order-a:unknown:REFUND_AMOUNT"
+          ]
+        }
+      ],
+      "modelVersion": "synthetic-model-v1",
+      "promptVersion": "synthetic-prompt-v1"
+    }
+  },
+  "failed": {
+    "contractVersion": "s1-synthetic-r4",
+    "jobId": "synthetic-job-001",
+    "operationId": "synthetic-generation-failed",
+    "status": "FAILED",
+    "usage": {
+      "status": "UNKNOWN",
+      "totalTokens": null
+    },
+    "kind": "GENERATION",
+    "error": {
+      "contractVersion": "s1-synthetic-r4",
+      "requestId": "attempt-provider-failed",
+      "code": "PROVIDER_FAILURE"
+    }
+  },
+  "unknown": {
+    "contractVersion": "s1-synthetic-r4",
+    "jobId": "synthetic-job-001",
+    "operationId": "synthetic-generation-unresolved",
+    "status": "UNKNOWN",
+    "usage": {
+      "status": "UNKNOWN",
+      "totalTokens": null
+    },
+    "kind": "GENERATION"
+  },
+  "held": {
+    "contractVersion": "s1-synthetic-r4",
+    "jobId": "synthetic-job-001",
+    "operationId": "synthetic-generation-held",
+    "status": "HELD",
+    "usage": {
+      "status": "NOT_CALLED",
+      "totalTokens": 0
+    },
+    "kind": "GENERATION",
+    "reason": "NO_EVIDENCE"
+  },
+  "conflict": {
+    "contractVersion": "s1-synthetic-r4",
+    "requestId": "synthetic-attempt-03",
+    "code": "IDEMPOTENCY_CONFLICT"
+  },
+  "notFound": {
+    "contractVersion": "s1-synthetic-r4",
+    "requestId": "synthetic-attempt-07",
+    "code": "OPERATION_NOT_FOUND"
+  },
+  "compare": {
+    "contractVersion": "s1-synthetic-r4",
+    "jobId": "synthetic-job-001",
+    "operationId": "synthetic-policy-compare",
+    "question": "시험 주문의 결제 및 환불 내역을 확인해 주세요.",
+    "selection": {
+      "mode": "COMPARE",
+      "before": {
+        "policyId": "synthetic-payment-policy",
+        "revisionId": "payment-r1"
+      },
+      "after": {
+        "policyId": "synthetic-payment-policy",
+        "revisionId": "payment-r2"
+      }
+    }
+  },
+  "compareResult": {
+    "contractVersion": "s1-synthetic-r4",
+    "jobId": "synthetic-job-001",
+    "operationId": "synthetic-policy-compare",
+    "kind": "POLICY_SEARCH",
+    "status": "COMPLETED",
+    "result": {
+      "before": {
+        "revisionId": "payment-r1",
+        "effectiveFrom": "2026-01-01T00:00:00+09:00",
+        "effectiveTo": "2026-11-01T00:00:00+09:00",
+        "sourceLocation": "합성 결제·환불 안내 제1항",
+        "policyId": "synthetic-payment-policy",
+        "parkingId": "synthetic-parking-001",
+        "approval": "APPROVED",
+        "sourceId": "payment-r1-section-1",
+        "contentHash": "d7f6f15b5e42c5691a09f24b594d7cc4d4a6fc2193bbdd8a8658fceacf496d1a"
+      },
+      "after": {
+        "revisionId": "payment-r2",
+        "effectiveFrom": "2026-11-01T00:00:00+09:00",
+        "effectiveTo": null,
+        "sourceLocation": "합성 결제·환불 안내 제1항",
+        "policyId": "synthetic-payment-policy",
+        "parkingId": "synthetic-parking-001",
+        "approval": "APPROVED",
+        "sourceId": "payment-r2-section-1",
+        "contentHash": "34e3388f2ea79c1793c1edcd121ad41a63e5cd06a411c4ed1a04be9d0f26eabc"
+      }
+    },
+    "usage": {
+      "status": "NOT_CALLED",
+      "totalTokens": 0
+    }
+  },
+  "submissionExchanges": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/v1/amano/generations",
+        "headers": {
+          "X-Request-Id": "attempt-replay-accepted"
+        },
+        "bodyRef": "generation"
+      },
+      "response": {
+        "status": 202,
+        "headers": {
+          "X-Request-Id": "attempt-replay-accepted",
+          "Location": "/v1/amano/operations/synthetic-generation-01"
+        },
+        "bodyRef": "accepted"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/v1/amano/generations",
+        "headers": {
+          "X-Request-Id": "attempt-replay-running"
+        },
+        "bodyRef": "generation"
+      },
+      "response": {
+        "status": 202,
+        "headers": {
+          "X-Request-Id": "attempt-replay-running",
+          "Location": "/v1/amano/operations/synthetic-generation-01"
+        },
+        "bodyRef": "running"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/v1/amano/generations",
+        "headers": {
+          "X-Request-Id": "attempt-zero-accept"
+        },
+        "bodyRef": "zeroGeneration"
+      },
+      "response": {
+        "status": 202,
+        "headers": {
+          "X-Request-Id": "attempt-zero-accept",
+          "Location": "/v1/amano/operations/synthetic-generation-zero"
+        },
+        "bodyRef": "zeroAccepted"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/v1/amano/generations",
+        "headers": {
+          "X-Request-Id": "attempt-zero-complete"
+        },
+        "bodyRef": "zeroGeneration"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "X-Request-Id": "attempt-zero-complete"
+        },
+        "bodyRef": "confirmedZero"
+      }
+    }
+  ],
+  "lookupExchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/v1/amano/operations/synthetic-policy-compare",
+        "headers": {
+          "X-Request-Id": "lookup-compareResult"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "X-Request-Id": "lookup-compareResult"
+        },
+        "bodyRef": "compareResult"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/v1/amano/operations/synthetic-generation-failed",
+        "headers": {
+          "X-Request-Id": "lookup-failed"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "X-Request-Id": "lookup-failed"
+        },
+        "bodyRef": "failed"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/v1/amano/operations/synthetic-generation-unresolved",
+        "headers": {
+          "X-Request-Id": "lookup-unknown"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "X-Request-Id": "lookup-unknown"
+        },
+        "bodyRef": "unknown"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/v1/amano/operations/synthetic-generation-held",
+        "headers": {
+          "X-Request-Id": "lookup-held"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "X-Request-Id": "lookup-held"
+        },
+        "bodyRef": "held"
+      }
+    }
+  ],
+  "recoveryTrace": [
+    {
+      "requestId": "synthetic-attempt-01",
+      "action": "submit",
+      "input": "generation",
+      "outcome": "response_lost",
+      "newGenerations": 1,
+      "newSettlements": 1,
+      "httpStatus": 202,
+      "headers": {
+        "X-Request-Id": "synthetic-attempt-01",
+        "Location": "/v1/amano/operations/synthetic-generation-01"
+      },
+      "serverBody": "accepted",
+      "request": {
+        "method": "POST",
+        "path": "/v1/amano/generations",
+        "headers": {
+          "X-Request-Id": "synthetic-attempt-01"
+        }
+      }
+    },
+    {
+      "requestId": "synthetic-attempt-02",
+      "action": "lookup",
+      "operationFrom": "generation",
+      "outcome": "completed",
+      "newGenerations": 0,
+      "newSettlements": 0,
+      "httpStatus": 200,
+      "headers": {
+        "X-Request-Id": "synthetic-attempt-02"
+      },
+      "request": {
+        "method": "GET",
+        "path": "/v1/amano/operations/synthetic-generation-01",
+        "headers": {
+          "X-Request-Id": "synthetic-attempt-02"
+        }
+      }
+    },
+    {
+      "requestId": "synthetic-attempt-03",
+      "action": "submit",
+      "input": "generation",
+      "replace": {
+        "question": "다른 시험 질문"
+      },
+      "outcome": "conflict",
+      "newGenerations": 0,
+      "newSettlements": 0,
+      "httpStatus": 409,
+      "headers": {
+        "X-Request-Id": "synthetic-attempt-03"
+      },
+      "request": {
+        "method": "POST",
+        "path": "/v1/amano/generations",
+        "headers": {
+          "X-Request-Id": "synthetic-attempt-03"
+        }
+      }
+    },
+    {
+      "requestId": "synthetic-attempt-06",
+      "action": "submit",
+      "input": "generation",
+      "outcome": "completed",
+      "newGenerations": 0,
+      "newSettlements": 0,
+      "httpStatus": 200,
+      "headers": {
+        "X-Request-Id": "synthetic-attempt-06"
+      },
+      "request": {
+        "method": "POST",
+        "path": "/v1/amano/generations",
+        "headers": {
+          "X-Request-Id": "synthetic-attempt-06"
+        }
+      }
+    },
+    {
+      "requestId": "synthetic-attempt-07",
+      "headers": {
+        "X-Request-Id": "synthetic-attempt-07"
+      },
+      "action": "lookup",
+      "operationFrom": "generation",
+      "caller": "authorized-other-parking",
+      "outcome": "notFound",
+      "httpStatus": 404,
+      "newGenerations": 0,
+      "newSettlements": 0,
+      "request": {
+        "method": "GET",
+        "path": "/v1/amano/operations/synthetic-generation-01",
+        "headers": {
+          "X-Request-Id": "synthetic-attempt-07"
+        }
+      }
+    }
+  ],
+  "ledgerExpectations": [
+    {
+      "jobId": "synthetic-job-001",
+      "operationId": "synthetic-generation-01",
+      "generations": 1,
+      "settlements": 1,
+      "totalTokens": 27
+    },
+    {
+      "jobId": "synthetic-job-001",
+      "operationId": "synthetic-generation-zero",
+      "generations": 1,
+      "settlements": 1,
+      "totalTokens": 0
+    }
+  ],
+  "faults": {
+    "provider-failed": {
+      "scenario": "provider-failed",
+      "request": {
+        "method": "POST",
+        "path": "/v1/amano/generations",
+        "headers": {
+          "X-Request-Id": "attempt-provider-failed"
+        },
+        "body": {
+          "contractVersion": "s1-synthetic-r4",
+          "jobId": "synthetic-job-001",
+          "operationId": "synthetic-generation-failed",
+          "question": "시험 주문의 결제 및 환불 내역을 확인해 주세요.",
+          "tradeFacts": {
+            "synthetic": true,
+            "schemaVersion": "amano-trade-facts-mock-v1",
+            "target": {
+              "kind": "ORDER",
+              "reference": "synthetic-order-a"
+            },
+            "verifiedFacts": [
+              {
+                "factId": "synthetic-order-a:ORDER_STATUS",
+                "kind": "ORDER_STATUS",
+                "evidenceId": "synthetic-order-a:P03:purchase",
+                "availability": "AVAILABLE",
+                "value": "COMPLETED",
+                "unit": "CODE"
+              },
+              {
+                "factId": "synthetic-order-a:ORDER_FINAL_AMOUNT",
+                "kind": "ORDER_FINAL_AMOUNT",
+                "evidenceId": "synthetic-order-a:P03:purchase",
+                "availability": "AVAILABLE",
+                "value": 0,
+                "unit": "CURRENCY",
+                "currency": "KRW"
+              },
+              {
+                "factId": "synthetic-order-a:PAYMENT_AMOUNT",
+                "kind": "PAYMENT_AMOUNT",
+                "evidenceId": "synthetic-order-a:P03:payment",
+                "availability": "TRUNCATED",
+                "value": 0,
+                "unit": "CURRENCY",
+                "currency": "KRW"
+              }
+            ],
+            "evidence": [
+              {
+                "evidenceId": "synthetic-order-a:P03:purchase",
+                "sourceSystem": "PARKINGHUB_MOCK",
+                "sourceApi": "P03",
+                "section": "purchase",
+                "availability": "AVAILABLE",
+                "fetchedAt": "2026-11-23T00:00:00.000Z",
+                "checkedAt": "2026-11-20T00:00:00Z",
+                "sourceVersion": "synthetic-order-v2",
+                "targetRef": "synthetic-order-a"
+              },
+              {
+                "evidenceId": "synthetic-order-a:P03:payment",
+                "sourceSystem": "PARKINGHUB_MOCK",
+                "sourceApi": "P03",
+                "section": "payment",
+                "availability": "TRUNCATED",
+                "fetchedAt": "2026-11-23T00:00:00.000Z",
+                "checkedAt": "2026-11-20T00:00:00Z",
+                "sourceVersion": "synthetic-order-v2",
+                "targetRef": "synthetic-order-a"
+              },
+              {
+                "evidenceId": "synthetic-order-a:P03:refund",
+                "sourceSystem": "PARKINGHUB_MOCK",
+                "sourceApi": "P03",
+                "section": "refund",
+                "availability": "UNAVAILABLE",
+                "fetchedAt": "2026-11-23T00:00:00.000Z",
+                "checkedAt": "2026-11-20T00:00:00Z",
+                "sourceVersion": "synthetic-order-v2",
+                "targetRef": "synthetic-order-a"
+              }
+            ],
+            "unknownFacts": [
+              {
+                "kind": "PAYMENT_STATUS",
+                "reason": "TRUNCATED",
+                "evidenceId": "synthetic-order-a:P03:payment",
+                "unknownId": "synthetic-order-a:unknown:PAYMENT_STATUS"
+              },
+              {
+                "kind": "REFUND_STATUS",
+                "reason": "SOURCE_UNAVAILABLE",
+                "evidenceId": "synthetic-order-a:P03:refund",
+                "unknownId": "synthetic-order-a:unknown:REFUND_STATUS"
+              },
+              {
+                "kind": "REFUND_AMOUNT",
+                "reason": "SOURCE_UNAVAILABLE",
+                "evidenceId": "synthetic-order-a:P03:refund",
+                "unknownId": "synthetic-order-a:unknown:REFUND_AMOUNT"
+              }
+            ]
+          },
+          "policyRefs": [
+            {
+              "revisionId": "payment-r2",
+              "effectiveFrom": "2026-11-01T00:00:00+09:00",
+              "effectiveTo": null,
+              "sourceLocation": "합성 결제·환불 안내 제1항",
+              "policyId": "synthetic-payment-policy",
+              "parkingId": "synthetic-parking-001",
+              "approval": "APPROVED",
+              "sourceId": "payment-r2-section-1",
+              "contentHash": "34e3388f2ea79c1793c1edcd121ad41a63e5cd06a411c4ed1a04be9d0f26eabc"
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 503,
+        "headers": {
+          "X-Request-Id": "attempt-provider-failed"
+        },
+        "body": {
+          "contractVersion": "s1-synthetic-r4",
+          "requestId": "attempt-provider-failed",
+          "code": "PROVIDER_FAILURE"
+        }
+      },
+      "precondition": "공급자가 실패를 확정했으며 HJ가 그 결과를 기록함"
+    },
+    "scope-outage": {
+      "scenario": "scope-outage",
+      "request": {
+        "method": "POST",
+        "path": "/v1/amano/generations",
+        "headers": {
+          "X-Request-Id": "attempt-scope-outage"
+        },
+        "body": {
+          "contractVersion": "s1-synthetic-r4",
+          "jobId": "synthetic-job-001",
+          "operationId": "synthetic-generation-01",
+          "question": "시험 주문의 결제 및 환불 내역을 확인해 주세요.",
+          "tradeFacts": {
+            "synthetic": true,
+            "schemaVersion": "amano-trade-facts-mock-v1",
+            "target": {
+              "kind": "ORDER",
+              "reference": "synthetic-order-a"
+            },
+            "verifiedFacts": [
+              {
+                "factId": "synthetic-order-a:ORDER_STATUS",
+                "kind": "ORDER_STATUS",
+                "evidenceId": "synthetic-order-a:P03:purchase",
+                "availability": "AVAILABLE",
+                "value": "COMPLETED",
+                "unit": "CODE"
+              },
+              {
+                "factId": "synthetic-order-a:ORDER_FINAL_AMOUNT",
+                "kind": "ORDER_FINAL_AMOUNT",
+                "evidenceId": "synthetic-order-a:P03:purchase",
+                "availability": "AVAILABLE",
+                "value": 0,
+                "unit": "CURRENCY",
+                "currency": "KRW"
+              },
+              {
+                "factId": "synthetic-order-a:PAYMENT_AMOUNT",
+                "kind": "PAYMENT_AMOUNT",
+                "evidenceId": "synthetic-order-a:P03:payment",
+                "availability": "TRUNCATED",
+                "value": 0,
+                "unit": "CURRENCY",
+                "currency": "KRW"
+              }
+            ],
+            "evidence": [
+              {
+                "evidenceId": "synthetic-order-a:P03:purchase",
+                "sourceSystem": "PARKINGHUB_MOCK",
+                "sourceApi": "P03",
+                "section": "purchase",
+                "availability": "AVAILABLE",
+                "fetchedAt": "2026-11-23T00:00:00.000Z",
+                "checkedAt": "2026-11-20T00:00:00Z",
+                "sourceVersion": "synthetic-order-v2",
+                "targetRef": "synthetic-order-a"
+              },
+              {
+                "evidenceId": "synthetic-order-a:P03:payment",
+                "sourceSystem": "PARKINGHUB_MOCK",
+                "sourceApi": "P03",
+                "section": "payment",
+                "availability": "TRUNCATED",
+                "fetchedAt": "2026-11-23T00:00:00.000Z",
+                "checkedAt": "2026-11-20T00:00:00Z",
+                "sourceVersion": "synthetic-order-v2",
+                "targetRef": "synthetic-order-a"
+              },
+              {
+                "evidenceId": "synthetic-order-a:P03:refund",
+                "sourceSystem": "PARKINGHUB_MOCK",
+                "sourceApi": "P03",
+                "section": "refund",
+                "availability": "UNAVAILABLE",
+                "fetchedAt": "2026-11-23T00:00:00.000Z",
+                "checkedAt": "2026-11-20T00:00:00Z",
+                "sourceVersion": "synthetic-order-v2",
+                "targetRef": "synthetic-order-a"
+              }
+            ],
+            "unknownFacts": [
+              {
+                "kind": "PAYMENT_STATUS",
+                "reason": "TRUNCATED",
+                "evidenceId": "synthetic-order-a:P03:payment",
+                "unknownId": "synthetic-order-a:unknown:PAYMENT_STATUS"
+              },
+              {
+                "kind": "REFUND_STATUS",
+                "reason": "SOURCE_UNAVAILABLE",
+                "evidenceId": "synthetic-order-a:P03:refund",
+                "unknownId": "synthetic-order-a:unknown:REFUND_STATUS"
+              },
+              {
+                "kind": "REFUND_AMOUNT",
+                "reason": "SOURCE_UNAVAILABLE",
+                "evidenceId": "synthetic-order-a:P03:refund",
+                "unknownId": "synthetic-order-a:unknown:REFUND_AMOUNT"
+              }
+            ]
+          },
+          "policyRefs": [
+            {
+              "revisionId": "payment-r2",
+              "effectiveFrom": "2026-11-01T00:00:00+09:00",
+              "effectiveTo": null,
+              "sourceLocation": "합성 결제·환불 안내 제1항",
+              "policyId": "synthetic-payment-policy",
+              "parkingId": "synthetic-parking-001",
+              "approval": "APPROVED",
+              "sourceId": "payment-r2-section-1",
+              "contentHash": "34e3388f2ea79c1793c1edcd121ad41a63e5cd06a411c4ed1a04be9d0f26eabc"
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 503,
+        "headers": {
+          "X-Request-Id": "attempt-scope-outage"
+        },
+        "bodyRef": "scopeUnavailable"
+      },
+      "precondition": "AMANO 증표 유효성 확인 서비스를 조회할 수 없음"
+    },
+    "outcome-unknown": {
+      "scenario": "outcome-unknown",
+      "request": {
+        "method": "POST",
+        "path": "/v1/amano/generations",
+        "headers": {
+          "X-Request-Id": "attempt-outcome-unknown"
+        },
+        "body": {
+          "contractVersion": "s1-synthetic-r4",
+          "jobId": "synthetic-job-001",
+          "operationId": "synthetic-generation-unresolved",
+          "question": "시험 주문의 결제 및 환불 내역을 확인해 주세요.",
+          "tradeFacts": {
+            "synthetic": true,
+            "schemaVersion": "amano-trade-facts-mock-v1",
+            "target": {
+              "kind": "ORDER",
+              "reference": "synthetic-order-a"
+            },
+            "verifiedFacts": [
+              {
+                "factId": "synthetic-order-a:ORDER_STATUS",
+                "kind": "ORDER_STATUS",
+                "evidenceId": "synthetic-order-a:P03:purchase",
+                "availability": "AVAILABLE",
+                "value": "COMPLETED",
+                "unit": "CODE"
+              },
+              {
+                "factId": "synthetic-order-a:ORDER_FINAL_AMOUNT",
+                "kind": "ORDER_FINAL_AMOUNT",
+                "evidenceId": "synthetic-order-a:P03:purchase",
+                "availability": "AVAILABLE",
+                "value": 0,
+                "unit": "CURRENCY",
+                "currency": "KRW"
+              },
+              {
+                "factId": "synthetic-order-a:PAYMENT_AMOUNT",
+                "kind": "PAYMENT_AMOUNT",
+                "evidenceId": "synthetic-order-a:P03:payment",
+                "availability": "TRUNCATED",
+                "value": 0,
+                "unit": "CURRENCY",
+                "currency": "KRW"
+              }
+            ],
+            "evidence": [
+              {
+                "evidenceId": "synthetic-order-a:P03:purchase",
+                "sourceSystem": "PARKINGHUB_MOCK",
+                "sourceApi": "P03",
+                "section": "purchase",
+                "availability": "AVAILABLE",
+                "fetchedAt": "2026-11-23T00:00:00.000Z",
+                "checkedAt": "2026-11-20T00:00:00Z",
+                "sourceVersion": "synthetic-order-v2",
+                "targetRef": "synthetic-order-a"
+              },
+              {
+                "evidenceId": "synthetic-order-a:P03:payment",
+                "sourceSystem": "PARKINGHUB_MOCK",
+                "sourceApi": "P03",
+                "section": "payment",
+                "availability": "TRUNCATED",
+                "fetchedAt": "2026-11-23T00:00:00.000Z",
+                "checkedAt": "2026-11-20T00:00:00Z",
+                "sourceVersion": "synthetic-order-v2",
+                "targetRef": "synthetic-order-a"
+              },
+              {
+                "evidenceId": "synthetic-order-a:P03:refund",
+                "sourceSystem": "PARKINGHUB_MOCK",
+                "sourceApi": "P03",
+                "section": "refund",
+                "availability": "UNAVAILABLE",
+                "fetchedAt": "2026-11-23T00:00:00.000Z",
+                "checkedAt": "2026-11-20T00:00:00Z",
+                "sourceVersion": "synthetic-order-v2",
+                "targetRef": "synthetic-order-a"
+              }
+            ],
+            "unknownFacts": [
+              {
+                "kind": "PAYMENT_STATUS",
+                "reason": "TRUNCATED",
+                "evidenceId": "synthetic-order-a:P03:payment",
+                "unknownId": "synthetic-order-a:unknown:PAYMENT_STATUS"
+              },
+              {
+                "kind": "REFUND_STATUS",
+                "reason": "SOURCE_UNAVAILABLE",
+                "evidenceId": "synthetic-order-a:P03:refund",
+                "unknownId": "synthetic-order-a:unknown:REFUND_STATUS"
+              },
+              {
+                "kind": "REFUND_AMOUNT",
+                "reason": "SOURCE_UNAVAILABLE",
+                "evidenceId": "synthetic-order-a:P03:refund",
+                "unknownId": "synthetic-order-a:unknown:REFUND_AMOUNT"
+              }
+            ]
+          },
+          "policyRefs": [
+            {
+              "revisionId": "payment-r2",
+              "effectiveFrom": "2026-11-01T00:00:00+09:00",
+              "effectiveTo": null,
+              "sourceLocation": "합성 결제·환불 안내 제1항",
+              "policyId": "synthetic-payment-policy",
+              "parkingId": "synthetic-parking-001",
+              "approval": "APPROVED",
+              "sourceId": "payment-r2-section-1",
+              "contentHash": "34e3388f2ea79c1793c1edcd121ad41a63e5cd06a411c4ed1a04be9d0f26eabc"
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 504,
+        "headers": {
+          "X-Request-Id": "attempt-outcome-unknown"
+        },
+        "body": {
+          "contractVersion": "s1-synthetic-r4",
+          "requestId": "attempt-outcome-unknown",
+          "code": "OUTCOME_UNKNOWN"
+        }
+      },
+      "precondition": "공급자 응답 유실로 실행 결과를 확정할 수 없음"
+    },
+    "scope-read": {
+      "scenario": "scope-read",
+      "request": {
+        "method": "GET",
+        "path": "/v1/amano/operations/synthetic-generation-01",
+        "headers": {
+          "X-Request-Id": "attempt-scope-read"
+        }
+      },
+      "response": {
+        "status": 503,
+        "headers": {
+          "X-Request-Id": "attempt-scope-read"
+        },
+        "body": {
+          "contractVersion": "s1-synthetic-r4",
+          "requestId": "attempt-scope-read",
+          "code": "AMANO_SCOPE_UNAVAILABLE"
+        }
+      }
+    }
+  },
+  "scopeUnavailable": {
+    "contractVersion": "s1-synthetic-r4",
+    "requestId": "attempt-scope-outage",
+    "code": "AMANO_SCOPE_UNAVAILABLE"
+  }
+}

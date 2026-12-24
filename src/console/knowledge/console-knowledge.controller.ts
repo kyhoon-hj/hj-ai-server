@@ -10,6 +10,7 @@ import {
   HttpStatus,
   Param,
   ParseBoolPipe,
+  ParseIntPipe,
   ParseUUIDPipe,
   Post,
   Patch,
@@ -38,7 +39,7 @@ export class ConsoleKnowledgeController {
   constructor(private readonly knowledge: ConsoleKnowledgeService) {}
 
   @Post('files')
-  @UseInterceptors(FileInterceptor('file'))
+  @UseInterceptors(FileInterceptor('file', { defParamCharset: 'utf8' }))
   @ConsolePermissions('knowledge:write')
   uploadFile(
     @Param('appId', ParseUUIDPipe) appId: string,
@@ -80,6 +81,28 @@ export class ConsoleKnowledgeController {
       appId,
       fileId,
       request.consoleIdentity as ConsoleIdentityContext,
+    );
+  }
+
+  @Get('files/:fileId/source')
+  @ConsolePermissions('knowledge:read')
+  getSource(
+    @Param('appId', ParseUUIDPipe) appId: string,
+    @Param('fileId', ParseUUIDPipe) fileId: string,
+    @Query('chunkId', new ParseUUIDPipe({ optional: true }))
+    chunkId: string | undefined,
+    @Query('chunkNo', new DefaultValuePipe(0), ParseIntPipe) chunkNo: number,
+    @Req() request: ConsoleRequest,
+  ) {
+    if (chunkNo < 0 || chunkNo > 2147483647) {
+      throw new BadRequestException('유효하지 않은 원문 위치입니다.');
+    }
+    return this.knowledge.getSource(
+      appId,
+      fileId,
+      chunkId,
+      chunkNo,
+      request.consoleIdentity!,
     );
   }
 

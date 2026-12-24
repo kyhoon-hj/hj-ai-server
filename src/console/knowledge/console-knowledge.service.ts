@@ -66,6 +66,37 @@ export class ConsoleKnowledgeService {
     );
   }
 
+  async getSource(
+    appId: string,
+    fileId: string,
+    chunkId: string | undefined,
+    chunkNo: number,
+    identity: ConsoleIdentityContext,
+  ) {
+    const appcode = await this.ownedAppcode(appId, identity);
+    const file = await this.prisma.knowledgeFile.findFirst({
+      where: { id: fileId, appcode, status: 'indexed' },
+      select: {
+        originalName: true,
+        _count: { select: { chunks: true } },
+        chunks: {
+          where: { appcode, ...(chunkId ? { id: chunkId } : { chunkNo }) },
+          select: { id: true, chunkNo: true, content: true },
+          take: 1,
+        },
+      },
+    });
+    const chunk = file?.chunks[0];
+    if (!file || !chunk)
+      throw new NotFoundException('색인된 원문 위치를 찾을 수 없습니다.');
+    return {
+      fileId,
+      fileName: file.originalName,
+      chunkCount: file._count.chunks,
+      ...chunk,
+    };
+  }
+
   async updatePolicy(
     appId: string,
     fileId: string,

@@ -3,11 +3,12 @@ import { consoleRequest } from './api.js';
 const logout = document.querySelector('#session-logout');
 try {
   const session = await consoleRequest('/console-api/v1/auth/session');
-  document.querySelector('#session-user').textContent = session.displayName || 'Works 사용자';
-  document.querySelector('#session-organization').textContent = session.organizationName || '선택 조직';
+  const local = session.authenticationSource === 'test-fixture';
+  document.querySelector('#session-user').textContent = session.displayName || (local ? '로컬 검수자' : 'Works 사용자');
+  document.querySelector('#session-organization').textContent = session.organizationName || (local ? '로컬 개발 조직' : '선택 조직');
   document.querySelector('#session-role').textContent = 'Console';
-  document.querySelector('.environment').textContent = 'HJ-Works';
-  logout.hidden = false;
+  document.querySelector('.environment').textContent = local ? '로컬 개발' : 'HJ-Works';
+  logout.hidden = local;
   const permissions = new Set(session.permissions);
   const required = {
     create: 'apps:write',
@@ -22,6 +23,9 @@ try {
     'retry-knowledge-cleanup': 'knowledge:write',
   };
   const applyPermissions = () => {
+    for (const link of document.querySelectorAll('a[data-policy-app]')) {
+      if (link.dataset.policyApp) link.hidden = link.dataset.policyApp !== session.policyAppId;
+    }
     for (const element of document.querySelectorAll('[data-action]')) {
       const permission = required[element.dataset.action];
       if (permission) element.hidden = !permissions.has(permission);
@@ -30,8 +34,14 @@ try {
       const form = document.querySelector(selector);
       if (form) form.hidden = !permissions.has('knowledge:write');
     }
-    const appForm = document.querySelector('#detail-form');
-    if (appForm) for (const input of appForm.querySelectorAll('input, textarea, button')) input.disabled = !permissions.has('apps:write');
+    if (!permissions.has('apps:write')) {
+      for (const selector of ['#detail-form', '#model-settings-form']) {
+        const form = document.querySelector(selector);
+        if (form) {
+          for (const input of form.querySelectorAll('input, textarea, select, button')) input.disabled = true;
+        }
+      }
+    }
   };
   applyPermissions();
   new MutationObserver(applyPermissions).observe(document.querySelector('#app-view'), { childList: true, subtree: true });

@@ -80,6 +80,24 @@ describe('RAG answer contract', () => {
     });
   });
 
+  it('validates a JSON response wrapped in a single Markdown code block', () => {
+    const wrap = (value: unknown) =>
+      `\`\`\`json\n${JSON.stringify(value)}\n\`\`\``;
+    expect(parseRagAnswer(wrap(valid), 2, 'fallback', 'end_turn')).toEqual(
+      parse(valid),
+    );
+    for (const text of [
+      wrap({ ...valid, sourceIndexes: [0] }),
+      `Answer:\n${wrap(valid)}`,
+      `${wrap(valid)}\nExtra text`,
+    ]) {
+      expect(parseRagAnswer(text, 2, 'fallback', 'end_turn')).toMatchObject({
+        answerable: false,
+        answerStatus: 'invalid_model_response',
+      });
+    }
+  });
+
   it.each([
     'max_tokens',
     'guardrail_intervened',

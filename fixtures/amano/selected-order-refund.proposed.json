@@ -1,0 +1,237 @@
+{
+  "approval": "PROPOSED",
+  "partial001": {
+    "approvedFixture": "generation-r4-exchanges.json",
+    "requestRef": "generation",
+    "acceptedRef": "accepted",
+    "completedRef": "completed"
+  },
+  "selected003": {
+    "request": {
+      "contractVersion": "s1-synthetic-r4",
+      "jobId": "synthetic-job-003",
+      "operationId": "synthetic-selected-order-003",
+      "question": "시험 주문의 결제 및 환불 내역을 확인해 주세요.",
+      "tradeFacts": {
+        "synthetic": true,
+        "schemaVersion": "amano-trade-facts-mock-v1",
+        "target": {
+          "kind": "ORDER",
+          "reference": "selected-order-example-003"
+        },
+        "verifiedFacts": [
+          {
+            "factId": "selected-order-example-003:ORDER_STATUS",
+            "kind": "ORDER_STATUS",
+            "evidenceId": "selected-order-example-003:P03:purchase",
+            "availability": "AVAILABLE",
+            "value": "COMPLETED",
+            "unit": "CODE"
+          },
+          {
+            "factId": "selected-order-example-003:ORDER_FINAL_AMOUNT",
+            "kind": "ORDER_FINAL_AMOUNT",
+            "evidenceId": "selected-order-example-003:P03:purchase",
+            "availability": "AVAILABLE",
+            "value": 10000,
+            "unit": "CURRENCY",
+            "currency": "KRW"
+          },
+          {
+            "factId": "selected-order-example-003:PAYMENT_STATUS",
+            "kind": "PAYMENT_STATUS",
+            "evidenceId": "selected-order-example-003:P03:payment",
+            "availability": "AVAILABLE",
+            "value": "PAID",
+            "unit": "CODE"
+          },
+          {
+            "factId": "selected-order-example-003:PAYMENT_AMOUNT",
+            "kind": "PAYMENT_AMOUNT",
+            "evidenceId": "selected-order-example-003:P03:payment",
+            "availability": "AVAILABLE",
+            "value": 9500,
+            "unit": "CURRENCY",
+            "currency": "KRW"
+          },
+          {
+            "factId": "selected-order-example-003:REFUND_STATUS",
+            "kind": "REFUND_STATUS",
+            "evidenceId": "selected-order-example-003:P03:refund",
+            "availability": "AVAILABLE",
+            "value": "NONE",
+            "unit": "CODE"
+          },
+          {
+            "factId": "selected-order-example-003:REFUND_AMOUNT",
+            "kind": "REFUND_AMOUNT",
+            "evidenceId": "selected-order-example-003:P03:refund",
+            "availability": "AVAILABLE",
+            "value": 0,
+            "unit": "CURRENCY",
+            "currency": "KRW"
+          }
+        ],
+        "evidence": [
+          {
+            "evidenceId": "selected-order-example-003:P03:purchase",
+            "sourceSystem": "PARKINGHUB_MOCK",
+            "sourceApi": "P03",
+            "section": "purchase",
+            "availability": "AVAILABLE",
+            "fetchedAt": "2026-11-23T00:00:00.000Z",
+            "checkedAt": "2026-11-20T00:00:00Z",
+            "sourceVersion": "synthetic-order-v1",
+            "targetRef": "selected-order-example-003"
+          },
+          {
+            "evidenceId": "selected-order-example-003:P03:payment",
+            "sourceSystem": "PARKINGHUB_MOCK",
+            "sourceApi": "P03",
+            "section": "payment",
+            "availability": "AVAILABLE",
+            "fetchedAt": "2026-11-23T00:00:00.000Z",
+            "checkedAt": "2026-11-20T00:00:00Z",
+            "sourceVersion": "synthetic-order-v1",
+            "targetRef": "selected-order-example-003"
+          },
+          {
+            "evidenceId": "selected-order-example-003:P03:refund",
+            "sourceSystem": "PARKINGHUB_MOCK",
+            "sourceApi": "P03",
+            "section": "refund",
+            "availability": "AVAILABLE",
+            "fetchedAt": "2026-11-23T00:00:00.000Z",
+            "checkedAt": "2026-11-20T00:00:00Z",
+            "sourceVersion": "synthetic-order-v1",
+            "targetRef": "selected-order-example-003"
+          }
+        ],
+        "unknownFacts": []
+      },
+      "policyRefs": [
+        {
+          "revisionId": "payment-r3",
+          "effectiveFrom": "2026-11-15T00:00:00+09:00",
+          "effectiveTo": null,
+          "sourceLocation": "합성 결제·환불 안내 제1항",
+          "policyId": "synthetic-payment-policy",
+          "parkingId": "synthetic-parking-001",
+          "approval": "APPROVED",
+          "sourceId": "payment-r3-section-1",
+          "contentHash": "afd9e87119281e15c633b102955094cedd62afe800420eca281b9605a6818e41"
+        }
+      ]
+    },
+    "accepted": {
+      "contractVersion": "s1-synthetic-r4",
+      "jobId": "synthetic-job-003",
+      "operationId": "synthetic-selected-order-003",
+      "status": "ACCEPTED",
+      "usage": {
+        "status": "UNKNOWN",
+        "totalTokens": null
+      },
+      "kind": "GENERATION"
+    },
+    "completed": {
+      "contractVersion": "s1-synthetic-r4",
+      "jobId": "synthetic-job-003",
+      "operationId": "synthetic-selected-order-003",
+      "status": "COMPLETED",
+      "usage": {
+        "status": "CONFIRMED",
+        "totalTokens": 27
+      },
+      "kind": "GENERATION",
+      "result": {
+        "sentences": [
+          {
+            "text": "시험 주문에서 확인된 결제액은 9500원입니다.",
+            "factIds": [
+              "selected-order-example-003:PAYMENT_AMOUNT"
+            ],
+            "unknownIds": [],
+            "sourceIds": [
+              "payment-r3-section-1"
+            ]
+          },
+          {
+            "text": "시험 주문에서 확인된 환불액은 0원입니다.",
+            "factIds": [
+              "selected-order-example-003:REFUND_AMOUNT"
+            ],
+            "unknownIds": [],
+            "sourceIds": [
+              "payment-r3-section-1"
+            ]
+          }
+        ],
+        "modelVersion": "synthetic-model-v1",
+        "promptVersion": "synthetic-prompt-v1"
+      }
+    }
+  },
+  "holdCases": [
+    {
+      "operationId": "selected-omit-refund",
+      "description": "선택 주문에서 환불 문장 누락",
+      "reason": "CONFLICTING_EVIDENCE",
+      "status": "HELD",
+      "usage": {
+        "status": "CONFIRMED",
+        "totalTokens": 27
+      }
+    },
+    {
+      "operationId": "selected-omit-citation",
+      "description": "환불 문장의 factIds 누락",
+      "reason": "CONFLICTING_EVIDENCE",
+      "status": "HELD",
+      "usage": {
+        "status": "CONFIRMED",
+        "totalTokens": 27
+      }
+    },
+    {
+      "operationId": "selected-foreign-fact",
+      "description": "다른 주문의 환불 factId 인용",
+      "reason": "CONFLICTING_EVIDENCE",
+      "status": "HELD",
+      "usage": {
+        "status": "CONFIRMED",
+        "totalTokens": 27
+      }
+    },
+    {
+      "operationId": "selected-foreign-source",
+      "description": "환불 문장이 다른 정책 sourceId 인용",
+      "reason": "CONFLICTING_EVIDENCE",
+      "status": "HELD",
+      "usage": {
+        "status": "CONFIRMED",
+        "totalTokens": 27
+      }
+    },
+    {
+      "operationId": "selected-unverified-zero",
+      "description": "부분 조회에서 미확인 환불을 0원으로 단정",
+      "reason": "CONFLICTING_EVIDENCE",
+      "status": "HELD",
+      "usage": {
+        "status": "CONFIRMED",
+        "totalTokens": 27
+      }
+    },
+    {
+      "operationId": "selected-no-refund-evidence",
+      "description": "결제·환불 요청에 환불 상태만 있고 확인·미확인 금액 근거 없음",
+      "reason": "NO_EVIDENCE",
+      "status": "HELD",
+      "usage": {
+        "status": "NOT_CALLED",
+        "totalTokens": 0
+      }
+    }
+  ]
+}

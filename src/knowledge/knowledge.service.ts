@@ -22,6 +22,7 @@ import {
 } from '@aws-sdk/client-bedrock-runtime';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { resolveKnowledgeLocation } from '../storage/knowledge-location';
 import { StorageService } from '../storage/storage.service';
 import {
   removeStagedFile,
@@ -45,6 +46,13 @@ import { createRagQueryGuidance } from './rag-query-guidance';
 import { JevService } from '../jev/jev.service';
 import { summarizeClassification } from '../jev/jev-classification-summary';
 import { createJevInquiryGuidance } from '../jev/jev-inquiry-policy';
+import {
+  heldParkingClassification,
+  PARKING_JOINT_INSTRUCTION,
+  createParkingJointOutput,
+  PARKING_JOINT_VERSION,
+  parseParkingJointResponse,
+} from './parking-joint-contract';
 import {
   assertKnowledgeIndexLease,
   KnowledgeIndexLeaseLostError,
@@ -115,6 +123,7 @@ type KnowledgeMatch = {
 @Injectable()
 export class KnowledgeService {
   private readonly bedrockClient: BedrockRuntimeClient;
+  private readonly parkingBedrockClient: BedrockRuntimeClient;
   private readonly logger = new Logger(KnowledgeService.name);
   private readonly requestTimeoutMs: number;
   private readonly buildIdentity = loadBuildIdentity();
@@ -134,6 +143,11 @@ export class KnowledgeService {
       region: this.configService.get<string>('AWS_REGION') ?? 'us-east-1',
       maxAttempts: 5,
       retryMode: 'adaptive',
+      requestHandler: getAwsRequestHandlerOptions(this.configService),
+    });
+    this.parkingBedrockClient = new BedrockRuntimeClient({
+      region: this.configService.get<string>('AWS_REGION') ?? 'us-east-1',
+      maxAttempts: 1,
       requestHandler: getAwsRequestHandlerOptions(this.configService),
     });
   }
@@ -204,11 +218,11 @@ export class KnowledgeService {
     }
   }
 
-  listKnowledgeFiles(
+  async listKnowledgeFiles(
     appcode: string,
     options: { includeArchived?: boolean } = {},
   ) {
-    return this.prisma.knowledgeFile.findMany({
+    const files = await this.prisma.knowledgeFile.findMany({
       where: {
         appcode,
         ...(options.includeArchived
@@ -222,6 +236,9 @@ export class KnowledgeService {
         },
       },
     });
+    return files.map((file) =>
+      resolveKnowledgeLocation(this.configService, file),
+    );
   }
 
   async getKnowledgeFile(id: string, appcode: string) {
@@ -238,7 +255,7 @@ export class KnowledgeService {
       throw new NotFoundException(`Knowledge file ${id} not found`);
     }
 
-    return file;
+    return resolveKnowledgeLocation(this.configService, file);
   }
 
   async deleteKnowledgeFile(
@@ -310,7 +327,7 @@ export class KnowledgeService {
     });
 
     if (!archive.shouldDeleteObject) {
-      return archive.file;
+      return resolveKnowledgeLocation(this.configService, archive.file);
     }
 
     try {
@@ -360,7 +377,7 @@ export class KnowledgeService {
     const completedAt = new Date().toISOString();
     const metadata = this.asJsonObject(archive.file.metadata) ?? {};
     try {
-      return await this.prisma.knowledgeFile.update({
+      const completed = await this.prisma.knowledgeFile.update({
         where: { id: archive.file.id },
         data: {
           metadata: {
@@ -377,6 +394,7 @@ export class KnowledgeService {
           },
         },
       });
+      return resolveKnowledgeLocation(this.configService, completed);
     } catch (stateError) {
       this.logger.error(
         'Knowledge S3 cleanup succeeded, but completion state update failed.',
@@ -450,7 +468,7 @@ export class KnowledgeService {
 
     this.validateEffectivePeriod(effectiveFrom, effectiveTo);
 
-    return this.prisma.knowledgeFile.update({
+    const updated = await this.prisma.knowledgeFile.update({
       where: { id: file.id },
       data: {
         accessLevel: dto.accessLevel,
@@ -467,6 +485,7 @@ export class KnowledgeService {
         },
       },
     });
+    return resolveKnowledgeLocation(this.configService, updated);
   }
 
   seedDemoStoreKnowledge(
@@ -865,6 +884,11 @@ export class KnowledgeService {
     const noAnswerMessage =
       dto.noAnswerMessage ?? '관련 자료를 찾을 수 없어 답변할 수 없습니다.';
     const supplementalSources = dto.supplementalSources ?? [];
+    const jointParking = dto.inquiryMode === 'parking_joint_v1';
+    const answerInstruction = jointParking
+      ? PARKING_JOINT_INSTRUCTION
+      : RAG_ANSWER_INSTRUCTION;
+    let inquiryClassification = heldParkingClassification();
     const filters = this.resolveFilters(
       dto.filters,
       appContext.allowedAccessLevels,
@@ -912,7 +936,14 @@ export class KnowledgeService {
       build: this.buildIdentity,
       promptVersion: RAG_PROMPT_VERSION,
       systemSha256: sha256Text(system),
-      instructionSha256: sha256Text(RAG_ANSWER_INSTRUCTION),
+      instructionSha256: sha256Text(answerInstruction),
+      ...(jointParking
+        ? {
+            inquiryMode: 'parking_joint_v1',
+            inquiryPolicyVersion: PARKING_JOINT_VERSION,
+            inquiryClassification,
+          }
+        : {}),
       modelId,
       embeddingModel,
       embeddingDimensions: 1024,
@@ -948,11 +979,13 @@ export class KnowledgeService {
     let classificationSummary = summarizeClassification(undefined);
     try {
       stage = 'classification';
-      const classification = await this.jevService?.classifyInquiry({
-        appcode,
-        query: dto.query,
-        signal: parentSignal,
-      });
+      const classification = jointParking
+        ? undefined
+        : await this.jevService?.classifyInquiry({
+            appcode,
+            query: dto.query,
+            signal: parentSignal,
+          });
       classificationSummary = summarizeClassification(classification);
       execution.classification = JSON.parse(
         JSON.stringify(classificationSummary),
@@ -1025,6 +1058,7 @@ export class KnowledgeService {
           ...(dto.includeClassification
             ? { classification: classificationSummary }
             : {}),
+          ...(jointParking ? { inquiryClassification } : {}),
           stopReason: null,
           modelId,
           embeddingModel,
@@ -1050,14 +1084,17 @@ export class KnowledgeService {
         quotaReservation,
         estimateGenerationTokens(
           inferenceConfig.maxTokens,
-          system + RAG_ANSWER_INSTRUCTION + (inquiryGuidance ?? '') + prompt,
+          system + answerInstruction + (inquiryGuidance ?? '') + prompt,
         ),
       );
       generationInvoked = true;
       result = await measure('generationMs', () =>
         runAwsRequest(
           (abortSignal) =>
-            this.bedrockClient.send(
+            (jointParking
+              ? this.parkingBedrockClient
+              : this.bedrockClient
+            ).send(
               new ConverseCommand({
                 modelId,
                 messages: [
@@ -1074,10 +1111,18 @@ export class KnowledgeService {
                   {
                     text: system,
                   },
-                  { text: RAG_ANSWER_INSTRUCTION },
+                  { text: answerInstruction },
                   ...(inquiryGuidance ? [{ text: inquiryGuidance }] : []),
                 ],
                 inferenceConfig,
+                ...(jointParking
+                  ? {
+                      outputConfig: createParkingJointOutput(
+                        matches.length + supplementalSources.length,
+                        noAnswerMessage,
+                      ),
+                    }
+                  : {}),
               }),
               { abortSignal },
             ),
@@ -1088,6 +1133,10 @@ export class KnowledgeService {
       if (stage === 'persistence') {
         await this.finishUsageQuota(quotaReservation, 'uncertain');
         throw error;
+      }
+      if (jointParking && generationInvoked) {
+        execution.inquiryClassification =
+          heldParkingClassification('request_failed');
       }
       execution.sdk = { scope: stage, ...readAwsAttempts(error) };
       let failureLogged = false;
@@ -1129,22 +1178,41 @@ export class KnowledgeService {
 
     const sdk = { scope: 'generation', ...readAwsAttempts(result) };
     execution.sdk = sdk;
-    const decision = parseRagAnswer(
-      this.extractConverseText(result),
-      matches.length + supplementalSources.length,
-      noAnswerMessage,
-      result.stopReason,
-    );
+    const generatedText = this.extractConverseText(result);
+    const joint = jointParking
+      ? parseParkingJointResponse(
+          generatedText,
+          matches.length + supplementalSources.length,
+          noAnswerMessage,
+          result.stopReason,
+        )
+      : undefined;
+    const decision =
+      joint?.decision ??
+      parseRagAnswer(
+        generatedText,
+        matches.length + supplementalSources.length,
+        noAnswerMessage,
+        result.stopReason,
+      );
+    if (joint) {
+      inquiryClassification = joint.classification;
+      execution.inquiryClassification = JSON.parse(
+        JSON.stringify(inquiryClassification),
+      ) as Prisma.InputJsonObject;
+    }
     const response = decision.answer;
-    const jev = await this.jevService?.evaluateRag({
-      appcode,
-      query: dto.query,
-      answer: response,
-      answerable: decision.answerable,
-      sourceIndexes: decision.sourceIndexes,
-      sources: [...matches, ...supplementalSources],
-      signal: parentSignal,
-    });
+    const jev = jointParking
+      ? undefined
+      : await this.jevService?.evaluateRag({
+          appcode,
+          query: dto.query,
+          answer: response,
+          answerable: decision.answerable,
+          sourceIndexes: decision.sourceIndexes,
+          sources: [...matches, ...supplementalSources],
+          signal: parentSignal,
+        });
     if (jev) {
       execution.jev = JSON.parse(JSON.stringify(jev)) as Prisma.InputJsonObject;
     }
@@ -1194,6 +1262,7 @@ export class KnowledgeService {
       ...(dto.includeClassification
         ? { classification: classificationSummary }
         : {}),
+      ...(jointParking ? { inquiryClassification } : {}),
       stopReason: result.stopReason ?? null,
       modelId,
       embeddingModel,

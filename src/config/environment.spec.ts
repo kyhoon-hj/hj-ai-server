@@ -313,3 +313,87 @@ describe('validateEnvironment', () => {
     });
   });
 });
+
+describe('AMANO scope configuration', () => {
+  const amanoEnvironment = {
+    ...validEnvironment,
+    AMANO_SCOPE_ENABLED: 'true',
+    AMANO_SCOPE_APP_ID: '2aba2ca9-a243-4c27-9b2e-ab42b0f27f51',
+    AMANO_SCOPE_ORGANIZATION_ID: '3bb96780-581e-48f3-83ac-8e6c7e087605',
+    AMANO_SCOPE_ISSUER: 'amano-dev',
+    AMANO_SCOPE_AUDIENCE: 'hj-ai-amano-dev',
+    AMANO_SCOPE_INTROSPECTION_URL: 'https://amano.test/internal/introspect',
+    AMANO_SCOPE_INTROSPECTION_KEY: 'i'.repeat(43),
+  };
+
+  it('defaults to disabled and preserves the dedicated app reservation', () => {
+    expect(validateEnvironment(validEnvironment)).toMatchObject({
+      AMANO_SCOPE_ENABLED: 'false',
+      AMANO_SCOPE_APP_ID: '',
+    });
+    expect(
+      validateEnvironment({
+        ...validEnvironment,
+        AMANO_SCOPE_APP_ID: amanoEnvironment.AMANO_SCOPE_APP_ID.toUpperCase(),
+      }),
+    ).toMatchObject({
+      AMANO_SCOPE_ENABLED: 'false',
+      AMANO_SCOPE_APP_ID: amanoEnvironment.AMANO_SCOPE_APP_ID,
+    });
+  });
+
+  it('requires all service bindings and accepts validated configuration', () => {
+    expect(() =>
+      validateEnvironment({
+        ...validEnvironment,
+        AMANO_SCOPE_ENABLED: 'true',
+      }),
+    ).toThrow(
+      /AMANO_SCOPE_APP_ID.*AMANO_SCOPE_ORGANIZATION_ID.*AMANO_SCOPE_ISSUER.*AMANO_SCOPE_AUDIENCE.*AMANO_SCOPE_INTROSPECTION_URL.*AMANO_SCOPE_INTROSPECTION_KEY/,
+    );
+    expect(validateEnvironment(amanoEnvironment)).toMatchObject(
+      amanoEnvironment,
+    );
+  });
+
+  it('defaults to fixture policies and rejects an unknown source', () => {
+    expect(validateEnvironment(validEnvironment).AMANO_POLICY_SOURCE).toBe(
+      'fixture',
+    );
+    expect(
+      validateEnvironment({
+        ...amanoEnvironment,
+        AMANO_POLICY_SOURCE: 'database',
+      }).AMANO_POLICY_SOURCE,
+    ).toBe('database');
+    expect(() =>
+      validateEnvironment({
+        ...amanoEnvironment,
+        AMANO_POLICY_SOURCE: 'postgre',
+      }),
+    ).toThrow(/AMANO_POLICY_SOURCE/);
+  });
+
+  it.each([
+    'http://amano.test/internal/introspect',
+    'https://username@amano.test/internal/introspect',
+    'https://amano.test/internal/introspect?token=leak',
+    'https://amano.test/internal/introspect#fragment',
+  ])('rejects an unsafe introspection endpoint (%s)', (url) => {
+    expect(() =>
+      validateEnvironment({
+        ...amanoEnvironment,
+        AMANO_SCOPE_INTROSPECTION_URL: url,
+      }),
+    ).toThrow(/AMANO_SCOPE_INTROSPECTION_URL/);
+  });
+
+  it('rejects reusing an existing key', () => {
+    expect(() =>
+      validateEnvironment({
+        ...amanoEnvironment,
+        ADMIN_API_KEY: amanoEnvironment.AMANO_SCOPE_INTROSPECTION_KEY,
+      }),
+    ).toThrow(/AMANO_SCOPE_INTROSPECTION_KEY/);
+  });
+});

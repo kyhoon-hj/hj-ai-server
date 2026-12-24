@@ -13,6 +13,7 @@ import {
   type ListObjectsV2CommandOutput,
   S3Client,
 } from '@aws-sdk/client-s3';
+import { dedicatedBucket, downloadUrl } from './knowledge-location';
 import { Upload } from '@aws-sdk/lib-storage';
 import {
   BadRequestException,
@@ -38,16 +39,37 @@ type ListFilesOptions = {
 @Injectable()
 export class StorageService {
   private readonly s3Client: S3Client;
+  private readonly dedicatedClient: S3Client;
   private readonly requestTimeoutMs: number;
 
   constructor(private readonly configService: ConfigService) {
     this.requestTimeoutMs = getAwsRequestTimeoutMs(this.configService);
-    this.s3Client = new S3Client({
+    const endpoint = configService.get<string>('LOCAL_S3_ENDPOINT');
+    if (endpoint && configService.get<string>('NODE_ENV') !== 'development') {
+      throw new Error('LOCAL_S3_ENDPOINT requires a development environment.');
+    }
+    const clientOptions = {
+      ...(endpoint && {
+        endpoint,
+        forcePathStyle: true,
+        credentials: {
+          accessKeyId: configService.getOrThrow<string>('LOCAL_S3_ACCESS_KEY'),
+          secretAccessKey: configService.getOrThrow<string>(
+            'LOCAL_S3_SECRET_KEY',
+          ),
+        },
+      }),
       region: this.getRegion(),
       maxAttempts: 5,
-      retryMode: 'adaptive',
+      retryMode: 'adaptive' as const,
       requestHandler: getAwsRequestHandlerOptions(this.configService),
-    });
+    };
+    this.s3Client = new S3Client(clientOptions);
+    this.dedicatedClient =
+      configService.get<string>('HJ_AI_S3_BUCKET') &&
+      this.getRegion() !== 'ap-northeast-2'
+        ? new S3Client({ ...clientOptions, region: 'ap-northeast-2' })
+        : this.s3Client;
   }
 
   async uploadFile(
@@ -55,7 +77,7 @@ export class StorageService {
     appcode: string,
     parentSignal?: AbortSignal,
   ) {
-    const bucket = this.getBucket();
+    const { bucket, client } = this.target(appcode);
 
     const key = this.createObjectKey(appcode, file.originalname);
     const body = createReadStream(requireStagedPath(file));
@@ -64,7 +86,7 @@ export class StorageService {
       await runAwsRequest(
         async (abortSignal) => {
           const upload = new Upload({
-            client: this.s3Client,
+            client,
             params: {
               Bucket: bucket,
               Key: key,
@@ -96,7 +118,7 @@ export class StorageService {
       appcode,
       bucket,
       key,
-      url: this.createPublicUrl(bucket, key),
+      url: this.createFileUrl(appcode, bucket, key),
       originalName: file.originalname,
       mimetype: file.mimetype,
       size: file.size,
@@ -104,10 +126,11 @@ export class StorageService {
   }
 
   async deleteFile(key: string, appcode: string, parentSignal?: AbortSignal) {
-    const bucket = this.getBucket();
+    const { bucket, client } = this.target(appcode);
     const normalizedKey = this.validateAppKeyPrefix(key, appcode);
 
     await this.send(
+      client,
       new DeleteObjectCommand({ Bucket: bucket, Key: normalizedKey }),
       parentSignal,
     );
@@ -125,9 +148,10 @@ export class StorageService {
     options: ListFilesOptions,
     parentSignal?: AbortSignal,
   ) {
-    const bucket = this.getBucket();
+    const { bucket, client } = this.target(appcode);
     const prefix = this.createListPrefix(appcode, options.prefix);
     const response = await this.send<ListObjectsV2CommandOutput>(
+      client,
       new ListObjectsV2Command({
         Bucket: bucket,
         Prefix: prefix,
@@ -144,7 +168,7 @@ export class StorageService {
       files:
         response.Contents?.filter((object) => object.Key).map((object) => ({
           key: object.Key!,
-          url: this.createPublicUrl(bucket, object.Key!),
+          url: this.createFileUrl(appcode, bucket, object.Key!),
           size: object.Size ?? 0,
           lastModified: object.LastModified,
           etag: object.ETag?.replace(/^"|"$/g, ''),
@@ -155,11 +179,12 @@ export class StorageService {
   }
 
   async getFileInfo(key: string, appcode: string, parentSignal?: AbortSignal) {
-    const bucket = this.getBucket();
+    const { bucket, client } = this.target(appcode);
     const normalizedKey = this.validateAppKeyPrefix(key, appcode);
 
     try {
       const response = await this.send<HeadObjectCommandOutput>(
+        client,
         new HeadObjectCommand({
           Bucket: bucket,
           Key: normalizedKey,
@@ -171,7 +196,7 @@ export class StorageService {
         appcode,
         bucket,
         key: normalizedKey,
-        url: this.createPublicUrl(bucket, normalizedKey),
+        url: this.createFileUrl(appcode, bucket, normalizedKey),
         contentType: response.ContentType,
         contentLength: response.ContentLength ?? 0,
         lastModified: response.LastModified,
@@ -184,11 +209,12 @@ export class StorageService {
   }
 
   async downloadFile(key: string, appcode: string, parentSignal?: AbortSignal) {
-    const bucket = this.getBucket();
+    const { bucket, client } = this.target(appcode);
     const normalizedKey = this.validateAppKeyPrefix(key, appcode);
 
     try {
       const response = await this.send<GetObjectCommandOutput>(
+        client,
         new GetObjectCommand({
           Bucket: bucket,
           Key: normalizedKey,
@@ -277,12 +303,12 @@ export class StorageService {
   }
 
   private send<T>(
+    client: S3Client,
     command: Parameters<S3Client['send']>[0],
     parentSignal?: AbortSignal,
   ) {
     return runAwsRequest(
-      (abortSignal) =>
-        this.s3Client.send(command, { abortSignal }) as Promise<T>,
+      (abortSignal) => client.send(command, { abortSignal }) as Promise<T>,
       { timeoutMs: this.requestTimeoutMs, parentSignal },
     );
   }
@@ -321,13 +347,19 @@ export class StorageService {
     return normalizedKey;
   }
 
-  private createPublicUrl(bucket: string, key: string) {
+  private createFileUrl(appcode: string, bucket: string, key: string) {
+    if (dedicatedBucket(this.configService, appcode))
+      return downloadUrl(this.configService, key);
     const cdnUrl = this.configService.get<string>('AWS_S3_CDN_URL');
     const encodedKey = key.split('/').map(encodeURIComponent).join('/');
 
     if (cdnUrl) {
       return `${cdnUrl.replace(/\/+$/, '')}/${encodedKey}`;
     }
+
+    const endpoint = this.configService.get<string>('LOCAL_S3_ENDPOINT');
+    if (endpoint)
+      return `${endpoint.replace(/\/+$/, '')}/${bucket}/${encodedKey}`;
 
     return `https://${bucket}.s3.${this.getRegion()}.amazonaws.com/${encodedKey}`;
   }
@@ -340,7 +372,10 @@ export class StorageService {
     );
   }
 
-  private getBucket() {
+  private target(appcode: string) {
+    const dedicated = dedicatedBucket(this.configService, appcode);
+    if (dedicated) return { bucket: dedicated, client: this.dedicatedClient };
+
     const bucket = this.configService.get<string>('AWS_S3_BUCKET');
 
     if (!bucket) {
@@ -349,7 +384,7 @@ export class StorageService {
       );
     }
 
-    return bucket;
+    return { bucket, client: this.s3Client };
   }
 
   private normalizeMaxKeys(maxKeys?: number) {

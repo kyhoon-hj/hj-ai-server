@@ -63,6 +63,15 @@ export class SupplementalKnowledgeSourceDto {
 
 export class KnowledgeRagResponseDto extends KnowledgeFiltersContainerDto {
   @ApiPropertyOptional({
+    enum: ['parking_joint_v1'],
+    description:
+      '주차 문의 분류와 답변을 하나의 Bedrock 생성 호출로 수행합니다. Jev 선분류/후평가는 생략하며 문의 분류를 별도 반환합니다.',
+  })
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsIn(['parking_joint_v1'])
+  inquiryMode?: 'parking_joint_v1';
+
+  @ApiPropertyOptional({
     default: false,
     description: '분류 실행을 변경하지 않고 안전한 분류 요약만 반환합니다.',
   })
@@ -143,7 +152,7 @@ export class KnowledgeRagResponseDto extends KnowledgeFiltersContainerDto {
   @ApiPropertyOptional({
     example: true,
     description:
-      'true면 검색 근거가 없을 때 모델을 호출하지 않고 noAnswerMessage를 반환합니다. false도 근거 없는 답변을 허용하지 않으며 출력 계약 검증은 항상 적용됩니다.',
+      'true면 검색 근거가 없을 때 모델을 호출하지 않고 noAnswerMessage를 반환합니다(공동 분류도 미실행). false도 근거 없는 답변을 허용하지 않으며 출력 계약 검증은 항상 적용됩니다.',
   })
   @Type(() => Boolean)
   @IsBoolean()

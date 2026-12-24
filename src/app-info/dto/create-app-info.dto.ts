@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   ArrayMaxSize,
   IsArray,
+  IsBoolean,
   IsEnum,
   IsIn,
   IsInt,
@@ -50,6 +51,14 @@ export class CreateAppInfoDto {
   @IsIn(['active', 'inactive'])
   @IsOptional()
   status?: string;
+
+  @ApiPropertyOptional({
+    default: false,
+    description: '공용 대화 API 호출을 허용합니다.',
+  })
+  @IsBoolean()
+  @IsOptional()
+  chatEnabled?: boolean;
 
   @ApiPropertyOptional({ example: 'external-crm/knowledge' })
   @IsString()

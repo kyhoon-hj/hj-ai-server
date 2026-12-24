@@ -16,3 +16,9 @@ server.err.log
 *.log
 deploy/*.env
 .playwright-cli/
+/scripts/__pycache__/
+/scripts/tests/__pycache__/
+/test/amano-generation/approvals-*.json
+
+# Supplied customer exports contain personal information; keep local only.
+/참고/고객문의_*.xlsx

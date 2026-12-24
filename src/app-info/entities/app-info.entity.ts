@@ -26,6 +26,9 @@ export class AppInfoEntity {
   @ApiProperty({ example: 'active', enum: ['active', 'inactive'] })
   status: string;
 
+  @ApiProperty({ example: false })
+  chatEnabled: boolean;
+
   @ApiPropertyOptional({
     example: '2026-11-03T00:00:00.000Z',
     nullable: true,

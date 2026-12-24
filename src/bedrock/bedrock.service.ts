@@ -4,7 +4,13 @@ import {
 } from '../usage-quota/usage-quota-policy';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
-import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import {
+  BadGatewayException,
+  BadRequestException,
+  Injectable,
+  Logger,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { omitConversationContent } from '../common/content-log-policy';
 import { operationalErrorCode } from '../common/errors/operational-error-code';
 import { ConfigService } from '@nestjs/config';
@@ -50,6 +56,7 @@ export class BedrockService {
   private readonly logger = new Logger(BedrockService.name);
   private readonly bedrockClient: BedrockClient;
   private readonly client: BedrockRuntimeClient;
+  private readonly singleAttemptClient: BedrockRuntimeClient;
   private readonly requestTimeoutMs: number;
 
   constructor(
@@ -75,6 +82,22 @@ export class BedrockService {
       retryMode: 'adaptive',
       requestHandler,
     });
+    this.singleAttemptClient = new BedrockRuntimeClient({
+      region,
+      maxAttempts: 1,
+      requestHandler,
+    });
+  }
+
+  // The caller durably claims the operation and handles Console accounting.
+  converseOnce(input: ConverseCommandInput, timeoutMs = this.requestTimeoutMs) {
+    return runAwsRequest(
+      (abortSignal) =>
+        this.singleAttemptClient.send(new ConverseCommand(input), {
+          abortSignal,
+        }),
+      { timeoutMs: Math.min(timeoutMs, this.requestTimeoutMs) },
+    );
   }
 
   getConfig() {
@@ -262,10 +285,66 @@ export class BedrockService {
     };
   }
 
+  async generateChatTurn(
+    messages: ReadonlyArray<{ role: 'user' | 'assistant'; text: string }>,
+    app: {
+      appcode: string;
+      defaultModelId: string | null;
+      systemPrompt: string | null;
+    },
+    requestId: string,
+    parentSignal?: AbortSignal,
+  ) {
+    const modelId =
+      app.defaultModelId?.trim() ||
+      this.configService.get<string>('BEDROCK_MODEL_ID')?.trim();
+    if (!modelId) {
+      throw new ServiceUnavailableException({
+        code: 'CHAT_MODEL_NOT_CONFIGURED',
+      });
+    }
+
+    const system = app.systemPrompt?.trim();
+    const result = await this.generateWithQuota(
+      {
+        modelId,
+        system: system ? [{ text: system }] : undefined,
+        messages: messages.map(({ role, text }) => ({
+          role,
+          content: [{ text }],
+        })),
+        inferenceConfig: { maxTokens: 2048 },
+      },
+      app.appcode,
+      null,
+      requestId,
+      'chat.v1/turns',
+      parentSignal,
+    );
+    const message = result.output?.message?.content
+      ?.map((block) => block.text ?? '')
+      .join('\n')
+      .trim();
+    if (!message || message.length > 8000) {
+      throw new BadGatewayException({ code: 'CHAT_PROVIDER_RESPONSE_INVALID' });
+    }
+
+    const inputTokens = measuredTokenCount(result.usage?.inputTokens);
+    const outputTokens = measuredTokenCount(result.usage?.outputTokens);
+    const totalTokens = measuredTokenCount(result.usage?.totalTokens);
+    const usage =
+      inputTokens === undefined ||
+      outputTokens === undefined ||
+      totalTokens === undefined
+        ? undefined
+        : { inputTokens, outputTokens, totalTokens };
+    return { requestId, message, ...(usage && { usage }) };
+  }
+
   private async generateWithQuota(
     input: ConverseCommandInput,
     appcode: string,
-    searchword: string,
+    searchword: string | null,
     operationKey: string,
     operationScope: string,
     parentSignal?: AbortSignal,
@@ -313,7 +392,7 @@ export class BedrockService {
           status: 'success',
           result: 'completed',
           appcode,
-          searchword,
+          searchword: searchword ?? '[CONTENT_OMITTED]',
           searchat,
           responsetime: Date.now() - startedAt,
           inputtokens: result.usage?.inputTokens,
@@ -335,7 +414,7 @@ export class BedrockService {
             {
               ...metadata,
               appcode,
-              searchword,
+              searchword: searchword ?? '[CONTENT_OMITTED]',
               searchat,
               responsetime: Date.now() - startedAt,
               status: 'failed',

@@ -13,5 +13,6 @@ import { ApiExposureGuard } from '../common/guards/api-exposure.guard';
   imports: [AppInfoModule, PrismaModule, UsageQuotaModule],
   controllers: [BedrockController, BedrockAdminController],
   providers: [BedrockService, AppkeyGuard, AdminApiKeyGuard, ApiExposureGuard],
+  exports: [BedrockService],
 })
 export class BedrockModule {}

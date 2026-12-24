@@ -1,4 +1,6 @@
 import { Readable } from 'node:stream';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,6 +8,7 @@ import { ConfigService } from '@nestjs/config';
 import { BadRequestException } from '@nestjs/common';
 import { Upload } from '@aws-sdk/lib-storage';
 import { StorageService } from './storage.service';
+import { resolveKnowledgeLocation } from './knowledge-location';
 
 describe('StorageService streaming', () => {
   const tempDirectories: string[] = [];
@@ -19,9 +22,13 @@ describe('StorageService streaming', () => {
     );
   });
 
-  const createService = (send: jest.Mock) => {
+  const createService = (
+    send: jest.Mock,
+    settings: Record<string, string> = {},
+  ) => {
     const configService = {
       get: jest.fn((key: string) => {
+        if (key in settings) return settings[key];
         if (key === 'AWS_S3_BUCKET') return 'test-bucket';
         if (key === 'AWS_S3_REGION') return 'ap-northeast-2';
         return undefined;
@@ -29,8 +36,156 @@ describe('StorageService streaming', () => {
     } as unknown as ConfigService;
     const service = new StorageService(configService);
     Object.defineProperty(service, 's3Client', { value: { send } });
+    Object.defineProperty(service, 'dedicatedClient', { value: { send } });
     return service;
   };
+
+  const routing = {
+    HJ_AI_S3_BUCKET: 'hj-ai-service',
+    AWS_S3_CDN_URL: 'https://shared.example',
+    API_BASE_URL: 'https://api.example',
+    API_GLOBAL_PREFIX: 'ai',
+  };
+
+  it.each([
+    ['hj-ai-demo-store-a', 'hj-ai-service'],
+    ['hj-ai-service-demo-store-a', 'hj-ai-service'],
+    ['hj-ai-demo-store-ab', 'test-bucket'],
+    ['hj-ai-demo-store-b', 'test-bucket'],
+    ['uploads', 'test-bucket'],
+    ['hj-ai-server', 'test-bucket'],
+    ['hj-ai-server-releases', 'test-bucket'],
+  ])('routes storage operations for %s to %s', async (appcode, bucket) => {
+    const key = appcode + '/knowledge/a b#.md';
+    const send = jest.fn().mockResolvedValue({
+      Contents: [{ Key: key }],
+      Body: Readable.from(['data']),
+    });
+    const service = createService(send, routing);
+    const url =
+      bucket === 'hj-ai-service'
+        ? 'https://api.example/ai/storage/download?key=' +
+          encodeURIComponent(key)
+        : 'https://shared.example/' + appcode + '/knowledge/a%20b%23.md';
+    expect((await service.listFiles(appcode, {})).files[0].url).toBe(url);
+    expect(await service.getFileInfo(key, appcode)).toMatchObject({
+      bucket,
+      key,
+      url,
+    });
+    expect(
+      (await service.downloadFileBuffer(key, appcode, 10)).body.toString(),
+    ).toBe('data');
+    await service.deleteFile(key, appcode);
+    expect(
+      send.mock.calls.map(([command]: [{ input: unknown }]) => command.input),
+    ).toEqual([
+      expect.objectContaining({ Bucket: bucket, Prefix: appcode + '/' }),
+      ...Array.from({ length: 3 }, () => ({ Bucket: bucket, Key: key })),
+    ]);
+    await expect(
+      service.downloadFile('other/knowledge/doc', appcode),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(send).toHaveBeenCalledTimes(4);
+  });
+
+  it('resolves a copied database file by its stored key without rewriting unrelated records', () => {
+    const config = new ConfigService({ ...routing, AWS_S3_BUCKET: 'shared' });
+    const appcode = 'hj-ai-demo-store-a';
+    const key = appcode + '/knowledge/file.md';
+    const file = {
+      appcode,
+      bucket: 'shared',
+      key,
+      url: 'https://shared.example/' + key,
+    };
+    expect(resolveKnowledgeLocation(config, file)).toEqual({
+      ...file,
+      bucket: 'hj-ai-service',
+      url:
+        routing.API_BASE_URL +
+        '/ai/storage/download?key=' +
+        encodeURIComponent(key),
+    });
+    expect(file.bucket).toBe('shared');
+    const prefixedConfig = new ConfigService({
+      ...routing,
+      API_BASE_URL: routing.API_BASE_URL + '/ai/',
+      AWS_S3_BUCKET: 'shared',
+    });
+    expect(resolveKnowledgeLocation(prefixedConfig, file)).toEqual(
+      resolveKnowledgeLocation(config, file),
+    );
+    for (const record of [
+      { ...file, bucket: 'direct-text' },
+      { ...file, bucket: 'third-party' },
+      { ...file, key: 'uploads/file' },
+      { ...file, appcode: 'another-app' },
+    ]) {
+      expect(resolveKnowledgeLocation(config, record)).toBe(record);
+    }
+  });
+
+  it('sends uploads to the regional endpoint for each bucket with the same key layout', async () => {
+    const received: { path: string; authorization: string; bytes: string }[] =
+      [];
+    const server = createServer((request, response) => {
+      const chunks: Buffer[] = [];
+      request.on('data', (chunk: Buffer) => chunks.push(chunk));
+      request.on('end', () => {
+        received.push({
+          path: request.url!,
+          authorization: request.headers.authorization!,
+          bytes: Buffer.concat(chunks).toString(),
+        });
+        response.writeHead(200, { ETag: '"test-etag"' }).end();
+      });
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(0, '127.0.0.1', resolve),
+    );
+    try {
+      const config = new ConfigService({
+        ...routing,
+        NODE_ENV: 'development',
+        AWS_S3_BUCKET: 'shared',
+        AWS_S3_REGION: 'us-east-2',
+        LOCAL_S3_ENDPOINT:
+          'http://127.0.0.1:' + (server.address() as AddressInfo).port,
+        LOCAL_S3_ACCESS_KEY: 'local',
+        LOCAL_S3_SECRET_KEY: 'local',
+      });
+      const service = new StorageService(config);
+      const dir = await mkdtemp(join(tmpdir(), 'hj-ai-storage-test-'));
+      tempDirectories.push(dir);
+      for (const [appcode, bucket, region] of [
+        ['hj-ai-demo-store-a', 'hj-ai-service', 'ap-northeast-2'],
+        ['hj-ai-service-demo-store-a', 'hj-ai-service', 'ap-northeast-2'],
+        ['hj-ai-demo-store-b', 'shared', 'us-east-2'],
+      ]) {
+        const path = join(dir, 'input');
+        await writeFile(path, 'probe');
+        const result = await service.uploadFile(
+          {
+            path,
+            originalname: 'probe.md',
+            size: 5,
+            mimetype: 'text/plain',
+          } as Express.Multer.File,
+          appcode,
+        );
+        expect(result.bucket).toBe(bucket);
+        expect(result.key.startsWith(appcode + '/knowledge/')).toBe(true);
+        const upload = received.at(-1);
+        expect(upload?.path).toContain('/' + bucket + '/' + result.key);
+        expect(upload?.authorization).toContain('/' + region + '/s3/');
+        expect(upload?.bytes).toBe('probe');
+      }
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
 
   it('returns the S3 response body as a readable stream', async () => {
     const body = Readable.from([Buffer.from('streamed-body')]);

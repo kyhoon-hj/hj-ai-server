@@ -1,0 +1,9 @@
+**
+!console-web/
+!console-web/server.mjs
+!console-web/auth-error.mjs
+!console-web/port.config.mjs
+!console-web/public/
+!console-web/public/**
+!scripts/
+!scripts/check-console-smoke.mjs

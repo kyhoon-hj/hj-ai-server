@@ -1,0 +1,180 @@
+{
+  "search": {
+    "contractVersion": "s1-synthetic-r4",
+    "jobId": "synthetic-job-001",
+    "operationId": "synthetic-policy-01",
+    "question": "시험 주문의 결제 및 환불 내역을 확인해 주세요.",
+    "selection": {
+      "mode": "CURRENT"
+    }
+  },
+  "matches": {
+    "contractVersion": "s1-synthetic-r4",
+    "jobId": "synthetic-job-001",
+    "operationId": "synthetic-policy-01",
+    "kind": "POLICY_SEARCH",
+    "status": "COMPLETED",
+    "result": {
+      "policyRefs": [
+        {
+          "revisionId": "payment-r2",
+          "effectiveFrom": "2026-11-01T00:00:00+09:00",
+          "effectiveTo": null,
+          "sourceLocation": "합성 결제·환불 안내 제1항",
+          "policyId": "synthetic-payment-policy",
+          "parkingId": "synthetic-parking-001",
+          "approval": "APPROVED",
+          "sourceId": "payment-r2-section-1",
+          "contentHash": "34e3388f2ea79c1793c1edcd121ad41a63e5cd06a411c4ed1a04be9d0f26eabc"
+        }
+      ]
+    },
+    "usage": {
+      "status": "NOT_CALLED",
+      "totalTokens": 0
+    }
+  },
+  "explicit": {
+    "contractVersion": "s1-synthetic-r4",
+    "jobId": "synthetic-job-001",
+    "operationId": "explicit-payment-r2",
+    "question": "시험 주문의 결제 및 환불 내역을 확인해 주세요.",
+    "selection": {
+      "mode": "EXPLICIT_REVISION",
+      "policyId": "synthetic-payment-policy",
+      "revisionId": "payment-r2"
+    }
+  },
+  "explicitResult": {
+    "contractVersion": "s1-synthetic-r4",
+    "jobId": "synthetic-job-001",
+    "operationId": "explicit-payment-r2",
+    "kind": "POLICY_SEARCH",
+    "status": "COMPLETED",
+    "result": {
+      "policyRefs": [
+        {
+          "revisionId": "payment-r2",
+          "effectiveFrom": "2026-11-01T00:00:00+09:00",
+          "effectiveTo": null,
+          "sourceLocation": "합성 결제·환불 안내 제1항",
+          "policyId": "synthetic-payment-policy",
+          "parkingId": "synthetic-parking-001",
+          "approval": "APPROVED",
+          "sourceId": "payment-r2-section-1",
+          "contentHash": "34e3388f2ea79c1793c1edcd121ad41a63e5cd06a411c4ed1a04be9d0f26eabc"
+        }
+      ]
+    },
+    "usage": {
+      "status": "NOT_CALLED",
+      "totalTokens": 0
+    }
+  },
+  "compare": {
+    "contractVersion": "s1-synthetic-r4",
+    "jobId": "synthetic-job-001",
+    "operationId": "synthetic-policy-compare",
+    "question": "시험 주문의 결제 및 환불 내역을 확인해 주세요.",
+    "selection": {
+      "mode": "COMPARE",
+      "before": {
+        "policyId": "synthetic-payment-policy",
+        "revisionId": "payment-r1"
+      },
+      "after": {
+        "policyId": "synthetic-payment-policy",
+        "revisionId": "payment-r2"
+      }
+    }
+  },
+  "compareResult": {
+    "contractVersion": "s1-synthetic-r4",
+    "jobId": "synthetic-job-001",
+    "operationId": "synthetic-policy-compare",
+    "kind": "POLICY_SEARCH",
+    "status": "COMPLETED",
+    "result": {
+      "before": {
+        "revisionId": "payment-r1",
+        "effectiveFrom": "2026-01-01T00:00:00+09:00",
+        "effectiveTo": "2026-11-01T00:00:00+09:00",
+        "sourceLocation": "합성 결제·환불 안내 제1항",
+        "policyId": "synthetic-payment-policy",
+        "parkingId": "synthetic-parking-001",
+        "approval": "APPROVED",
+        "sourceId": "payment-r1-section-1",
+        "contentHash": "d7f6f15b5e42c5691a09f24b594d7cc4d4a6fc2193bbdd8a8658fceacf496d1a"
+      },
+      "after": {
+        "revisionId": "payment-r2",
+        "effectiveFrom": "2026-11-01T00:00:00+09:00",
+        "effectiveTo": null,
+        "sourceLocation": "합성 결제·환불 안내 제1항",
+        "policyId": "synthetic-payment-policy",
+        "parkingId": "synthetic-parking-001",
+        "approval": "APPROVED",
+        "sourceId": "payment-r2-section-1",
+        "contentHash": "34e3388f2ea79c1793c1edcd121ad41a63e5cd06a411c4ed1a04be9d0f26eabc"
+      }
+    },
+    "usage": {
+      "status": "NOT_CALLED",
+      "totalTokens": 0
+    }
+  },
+  "h05": {
+    "contractVersion": "0.1.0-draft",
+    "operationId": "115e118a-1e1b-4d4e-98ab-13c20ffea003",
+    "policy": {
+      "selection": {
+        "mode": "CURRENT"
+      },
+      "policyRefs": [
+        {
+          "policyId": "synthetic-policy-001",
+          "revisionId": "synthetic-rev-2",
+          "sourceId": "synthetic-rev-2",
+          "contentHash": "8b32cf70a0ff82ee1f5a227bfd5a8a830330a87163be162678b5278f9fe3cf47"
+        }
+      ]
+    }
+  },
+  "h05Valid": {
+    "contractVersion": "0.1.0-draft",
+    "status": "VALID",
+    "reason": null,
+    "checkedAt": "2026-11-24T00:00:00Z",
+    "requestId": "8f0e7457-6b6f-41ad-b9a1-d9fa757d49ae"
+  },
+  "scopeSearch": {
+    "scenario": "scope-search",
+    "request": {
+      "method": "POST",
+      "path": "/v1/amano/policies/search",
+      "headers": {
+        "X-Request-Id": "attempt-scope-search"
+      },
+      "body": {
+        "contractVersion": "s1-synthetic-r4",
+        "jobId": "synthetic-job-001",
+        "operationId": "synthetic-policy-01",
+        "question": "시험 주문의 결제 및 환불 내역을 확인해 주세요.",
+        "selection": {
+          "mode": "CURRENT"
+        }
+      }
+    },
+    "response": {
+      "status": 503,
+      "headers": {
+        "X-Request-Id": "attempt-scope-search"
+      },
+      "body": {
+        "contractVersion": "s1-synthetic-r4",
+        "requestId": "attempt-scope-search",
+        "code": "AMANO_SCOPE_UNAVAILABLE"
+      }
+    }
+  }
+}

@@ -1,0 +1,16 @@
+# Target EC2 overlay for the exported hj-ai-server Compose configuration.
+services:
+  app:
+    image: sha256:39dc47561d27755cc3cd179e0246f354e2bcdb50850c29b3b62a03d02af8f265
+    pull_policy: never
+    command: ["node", "dist/src/main.js"]
+    environment:
+      HJ_AI_S3_BUCKET: ${HJ_AI_S3_BUCKET-hj-ai-service}
+      DATABASE_URL: ${HJ_AI_RUNTIME_DATABASE_URL:?Set the HJ AI runtime database URL}
+      KNOWLEDGE_INDEX_WORKER_ENABLED: "${HJ_AI_MIGRATION_WORKER_ENABLED:-false}"
+  validation-demo:
+    image: sha256:5d5fc4ebe08d1ae47aad4e3c272a63650c1d7547fbc3a4b474386b86b95de9f0
+    pull_policy: never
+  console-web:
+    image: sha256:6e02d415cab80d6cafadffb0e4a64edba9215e1fda3a3c30779352fc1be756bf
+    pull_policy: never

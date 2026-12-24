@@ -1,3 +1,5 @@
+import { isUUID } from 'class-validator';
+import { isAmanoIdentifier } from '../amano/amano-scope.contract';
 import { validateJevOptions } from '../jev/jev-client';
 
 const REQUIRED_ENVIRONMENT_KEYS = [
@@ -19,7 +21,10 @@ const BOOLEAN_ENVIRONMENT_KEYS = [
   'ENABLE_LEGACY_KNOWLEDGE_WRITE_API',
   'ENABLE_CONSOLE_DEV_IDENTITY',
   'CONSOLE_WORKS_SSO_ENABLED',
+  'CONSOLE_WORKS_COMMON_API_ENABLED',
+  'CONSOLE_WORKS_DIRECTORY_ENABLED',
   'FRAME_FAMILY_RAG_ENABLED',
+  'AMANO_SCOPE_ENABLED',
 ] as const;
 
 const ISO_DATE_TIME_PATTERN =
@@ -359,6 +364,37 @@ export function validateEnvironment(
     }
   }
 
+  if (
+    valueOf(config, 'CONSOLE_WORKS_DIRECTORY_ENABLED') === 'true' &&
+    valueOf(config, 'CONSOLE_WORKS_COMMON_API_ENABLED') !== 'true'
+  ) {
+    errors.push(
+      'CONSOLE_WORKS_DIRECTORY_ENABLED requires Console Works common API',
+    );
+  }
+
+  if (valueOf(config, 'CONSOLE_WORKS_COMMON_API_ENABLED') === 'true') {
+    if (valueOf(config, 'CONSOLE_WORKS_SSO_ENABLED') !== 'true')
+      errors.push(
+        'CONSOLE_WORKS_COMMON_API_ENABLED requires Console Works SSO',
+      );
+    const issuer = valueOf(config, 'WORKS_CONSOLE_IDENTITY_ISSUER');
+    try {
+      const url = new URL(issuer);
+      if (
+        url.origin !== issuer ||
+        !['http:', 'https:'].includes(url.protocol) ||
+        (valueOf(config, 'NODE_ENV') === 'production' &&
+          url.protocol !== 'https:')
+      )
+        throw new Error();
+    } catch {
+      errors.push(
+        'WORKS_CONSOLE_IDENTITY_ISSUER must be the registered Works origin',
+      );
+    }
+  }
+
   if (valueOf(config, 'CONSOLE_WORKS_SSO_ENABLED') === 'true') {
     for (const key of [
       'CONSOLE_PUBLIC_ORIGIN',
@@ -396,6 +432,65 @@ export function validateEnvironment(
       errors.push('Console SSO requires API_GLOBAL_PREFIX to be empty');
   }
 
+  const amanoScopeEnabled =
+    valueOf(config, 'AMANO_SCOPE_ENABLED').toLowerCase() || 'false';
+  const amanoScopeAppId = valueOf(config, 'AMANO_SCOPE_APP_ID').toLowerCase();
+  const amanoScopeOrganizationId = valueOf(
+    config,
+    'AMANO_SCOPE_ORGANIZATION_ID',
+  ).toLowerCase();
+  const amanoScopeIssuer = valueOf(config, 'AMANO_SCOPE_ISSUER');
+  const amanoScopeAudience = valueOf(config, 'AMANO_SCOPE_AUDIENCE');
+  const amanoScopeUrl = valueOf(config, 'AMANO_SCOPE_INTROSPECTION_URL');
+  const amanoScopeKey = valueOf(config, 'AMANO_SCOPE_INTROSPECTION_KEY');
+  if (amanoScopeAppId && !isUUID(amanoScopeAppId)) {
+    errors.push('AMANO_SCOPE_APP_ID must be a UUID');
+  }
+  if (amanoScopeEnabled === 'true') {
+    if (!amanoScopeAppId)
+      errors.push('AMANO_SCOPE_APP_ID is required for AMANO scope');
+    if (!isUUID(amanoScopeOrganizationId))
+      errors.push('AMANO_SCOPE_ORGANIZATION_ID must be a UUID');
+    if (!isAmanoIdentifier(amanoScopeIssuer))
+      errors.push(
+        'AMANO_SCOPE_ISSUER must be an environment-specific identifier',
+      );
+    if (!isAmanoIdentifier(amanoScopeAudience))
+      errors.push(
+        'AMANO_SCOPE_AUDIENCE must be an environment-specific identifier',
+      );
+    try {
+      const endpoint = new URL(amanoScopeUrl);
+      if (
+        endpoint.protocol !== 'https:' ||
+        endpoint.username ||
+        endpoint.password ||
+        endpoint.search ||
+        endpoint.hash ||
+        endpoint.pathname === '/'
+      )
+        throw new Error();
+    } catch {
+      errors.push(
+        'AMANO_SCOPE_INTROSPECTION_URL must be a fixed HTTPS endpoint without credentials, query or fragment',
+      );
+    }
+    if (
+      !/^[A-Za-z0-9_-]{43,128}$/.test(amanoScopeKey) ||
+      [
+        appkeySecret,
+        valueOf(config, 'ADMIN_API_KEY'),
+        valueOf(config, 'KNOWLEDGE_OPERATOR_API_KEY'),
+      ].includes(amanoScopeKey)
+    )
+      errors.push(
+        'AMANO_SCOPE_INTROSPECTION_KEY must be a distinct 43–128 character base64url credential',
+      );
+  }
+
+  const amanoPolicySource = valueOf(config, 'AMANO_POLICY_SOURCE') || 'fixture';
+  if (!['database', 'fixture'].includes(amanoPolicySource))
+    errors.push('AMANO_POLICY_SOURCE must be database or fixture');
   if (errors.length > 0) {
     throw new Error(`Environment validation failed: ${errors.join('; ')}`);
   }
@@ -404,6 +499,14 @@ export function validateEnvironment(
     ...config,
     PORT: String(port),
     API_GLOBAL_PREFIX: prefix,
+    AMANO_SCOPE_ENABLED: amanoScopeEnabled,
+    AMANO_POLICY_SOURCE: amanoPolicySource,
+    AMANO_SCOPE_APP_ID: amanoScopeAppId,
+    AMANO_SCOPE_ORGANIZATION_ID: amanoScopeOrganizationId,
+    AMANO_SCOPE_ISSUER: amanoScopeIssuer,
+    AMANO_SCOPE_AUDIENCE: amanoScopeAudience,
+    AMANO_SCOPE_INTROSPECTION_URL: amanoScopeUrl,
+    AMANO_SCOPE_INTROSPECTION_KEY: amanoScopeKey,
     SWAGGER_PATH: swaggerPath,
     APPKEY_TTL_DAYS: String(appkeyTtlDays),
     APPKEY_MAX_ROTATION_GRACE_SECONDS: String(maxRotationGraceSeconds),

@@ -100,6 +100,38 @@ GET /ai/docs
 GET /ai
 ```
 
+### Shared chat API
+
+Register an active app with `POST /app-info`, or enable an existing app with
+`PATCH /app-info/{appId}` and `{"chatEnabled": true}` using the platform admin
+credential. Apps start with chat access disabled. An existing app can keep its
+current key. Set `chatEnabled` to `false` to revoke access to both chat routes.
+
+```http
+POST /chat/v1/turns
+Content-Type: application/json
+appkey: <app-info appkey>
+
+{
+  "messages": [{ "role": "user", "text": "안녕하세요." }]
+}
+```
+
+The response contains `requestId`, `message`, and `usage` when token counts are
+available. Clients can supply a UUID `requestId`. Include up to 21 `user` or
+`assistant` messages, with a maximum of 4,000 characters per message and 24,000
+UTF-16 code units total. Start and end with a user message. The server joins
+adjacent messages of the same role without a separator.
+
+The server uses the app's configured model and system prompt, falling back to
+`BEDROCK_MODEL_ID` for model selection. Existing app and organization quotas
+apply. Usage is recorded under `/chat/v1/turns` with the conversation text omitted.
+
+Works uses `POST /works-agent/v1/turns` with its `works-agent-v1` request and
+response format. The adapter accepts text turns with empty `capabilities` and
+`toolResults` arrays and returns `kind: "message"` with empty `proposals`.
+The family conversation API stays at `POST /conversation/v1/turns`.
+
 ### Product RAG answer contract
 
 ```http
@@ -222,8 +254,12 @@ file: <binary file>
 Files are stored under an app-specific S3 key prefix:
 
 ```text
-<appcode>/<yyyy>/<mm>/<dd>/<uuid>-<filename>
+<appcode>/knowledge/<yyyy>/<mm>/<dd>/<uuid>-<filename>
 ```
+
+The two migrated demo appcodes use `HJ_AI_S3_BUCKET` in Seoul. Their returned
+download URLs require the appkey header. Other appcodes continue to use
+`AWS_S3_BUCKET` and `AWS_S3_CDN_URL`. See the [S3 cutover and release procedure](deploy/s3-cutover.md).
 
 ```http
 GET /ai/storage/files

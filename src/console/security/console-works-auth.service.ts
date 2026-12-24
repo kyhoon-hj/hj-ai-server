@@ -1,7 +1,9 @@
 import { createHash, randomBytes } from 'node:crypto';
 import {
   ForbiddenException,
+  HttpException,
   Injectable,
+  Logger,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -12,8 +14,10 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { parseHjWorksSsoV1Identity } from '../contracts/hj-works-identity.contract';
 import {
   CONSOLE_PERMISSIONS,
+  worksCommonAccess,
   type ConsoleIdentityContext,
 } from './console-identity-context';
+import { WorksCommonClient } from './works-common-client';
 
 const SESSION_COOKIE = 'hj_console_session';
 const STATE_COOKIE = 'hj_console_state';
@@ -22,9 +26,11 @@ const hash = (value: string) =>
 
 @Injectable()
 export class ConsoleWorksAuthService {
+  private readonly logger = new Logger(ConsoleWorksAuthService.name);
   constructor(
     private readonly config: ConfigService,
     private readonly modules: ModuleRef,
+    private readonly common: WorksCommonClient,
   ) {}
 
   private get prisma() {
@@ -113,6 +119,7 @@ export class ConsoleWorksAuthService {
 
   async callback(request: Request, response: Response) {
     const settings = this.settings();
+    const useCommonApi = this.common.enabled();
     const state = this.cookie(request, STATE_COOKIE);
     this.setCookie(response, STATE_COOKIE, '', 0);
     if (
@@ -134,33 +141,95 @@ export class ConsoleWorksAuthService {
         '이미 사용되었거나 만료된 로그인 요청입니다.',
       );
     let payload: unknown;
+    let exchangeStatus: number | null = null;
+    let exchangePhase = 'request';
     try {
-      const upstream = await fetch(
-        new URL('/api/v1/auth/service-code/exchange', settings.apiOrigin),
-        {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({
-            code: request.query.code,
-            clientId: settings.clientId,
-            clientSecret: settings.clientSecret,
-            redirectUri: settings.callback,
-          }),
-          signal: AbortSignal.timeout(10_000),
-          redirect: 'error',
-        },
-      );
-      if (!upstream.ok) throw new Error('Works exchange rejected');
+      const upstream = useCommonApi
+        ? await this.common.request('exchange', {
+            body: { code: request.query.code, redirectUri: settings.callback },
+          })
+        : await fetch(
+            new URL('/api/v1/auth/service-code/exchange', settings.apiOrigin),
+            {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({
+                code: request.query.code,
+                clientId: settings.clientId,
+                clientSecret: settings.clientSecret,
+                redirectUri: settings.callback,
+              }),
+              signal: AbortSignal.timeout(10_000),
+              redirect: 'error',
+            },
+          );
+      exchangeStatus = upstream.status;
+      exchangePhase = 'response';
+      if (!upstream.ok) {
+        const body: unknown = await upstream.json().catch(() => null);
+        const error = (body as { error?: { code?: unknown } } | null)?.error;
+        const code = error?.code;
+        // Log only a bounded protocol identifier, never the response or credentials.
+        const providerCode =
+          typeof code === 'string' && /^[A-Z][A-Z_]{2,63}$/.test(code)
+            ? code
+            : 'UNKNOWN';
+        this.logger.warn(
+          `Works SSO exchange rejected: status=${upstream.status} code=${providerCode}`,
+        );
+        exchangePhase = 'rejected';
+        if (useCommonApi && (upstream.status === 429 || upstream.status >= 500))
+          throw this.common.unavailable(upstream);
+        if (
+          upstream.status === 403 &&
+          providerCode === 'SYSTEM_MANAGER_ACCESS_UNSUPPORTED'
+        ) {
+          throw new ForbiddenException({
+            code: 'WORKS_SYSTEM_MANAGER_ACCESS_UNSUPPORTED',
+            message:
+              '현재 시스템 관리자 계정은 HJ-Works 정책에 따라 AI Console에 로그인할 수 없습니다. 시스템 관리자가 아닌 회사 계정으로 로그인해 주세요.',
+          });
+        }
+        throw new Error('Works exchange rejected');
+      }
+      exchangePhase = 'json';
       payload = await upstream.json();
-    } catch {
+    } catch (error) {
+      if (exchangePhase === 'rejected' && error instanceof HttpException) {
+        throw error;
+      }
+      if (exchangePhase !== 'rejected') {
+        this.logger.warn(
+          `Works SSO exchange failed: phase=${exchangePhase} status=${exchangeStatus ?? 'none'}`,
+        );
+      }
       throw new UnauthorizedException(
         'Works 로그인 확인에 실패했습니다. 다시 로그인해 주세요.',
       );
     }
-    let binding: ReturnType<typeof parseHjWorksSsoV1Identity>;
+    let binding: Pick<
+      ReturnType<typeof parseHjWorksSsoV1Identity>,
+      | 'worksUserId'
+      | 'worksOrganizationId'
+      | 'membershipRole'
+      | 'expiresAt'
+      | 'displayName'
+      | 'organizationName'
+    > & { email?: string };
+    let commonBindingId: string | undefined;
     try {
-      binding = parseHjWorksSsoV1Identity(payload);
+      if (useCommonApi) {
+        const commonBinding = this.common.parseBinding(payload);
+        commonBindingId = commonBinding.bindingId;
+        binding = {
+          ...commonBinding,
+          ...(await this.common.profile(commonBinding)),
+        };
+      } else {
+        binding = parseHjWorksSsoV1Identity(payload);
+      }
     } catch {
+      await this.revokeBinding(commonBindingId);
       throw new UnauthorizedException('Works 인증 응답이 올바르지 않습니다.');
     }
     const token = randomBytes(32).toString('base64url');
@@ -168,58 +237,82 @@ export class ConsoleWorksAuthService {
     const expiresAt = new Date(
       Math.min(binding.expiresAt.getTime(), now.getTime() + 300_000),
     );
-    await this.prisma.$transaction(async (tx) => {
-      // Organization and permission provisioning is explicit; login never grants new rights.
-      const organization = await tx.consoleOrganization.findUnique({
-        where: { worksOrganizationId: binding.worksOrganizationId },
-      });
-      if (!organization || organization.status !== 'ACTIVE')
-        throw new ForbiddenException(
-          'Console 사용이 허용되지 않은 조직입니다.',
-        );
-      const identity = await tx.consoleIdentity.upsert({
-        where: { worksUserId: binding.worksUserId },
-        create: {
-          worksUserId: binding.worksUserId,
-          email: binding.email,
-          displayName: binding.displayName,
-          lastSyncedAt: now,
-        },
-        update: {
-          email: binding.email,
-          displayName: binding.displayName,
-          lastSyncedAt: now,
-        },
-      });
-      const membership = await tx.consoleMembership.findUnique({
-        where: {
-          organizationId_identityId: {
-            organizationId: organization.id,
-            identityId: identity.id,
+    const previousSession = await this.prisma
+      .$transaction(async (tx) => {
+        // Organization and permission provisioning is explicit; login never grants new rights.
+        const organization = await tx.consoleOrganization.findUnique({
+          where: { worksOrganizationId: binding.worksOrganizationId },
+        });
+        if (!organization || organization.status !== 'ACTIVE')
+          throw new ForbiddenException(
+            'Console 사용이 허용되지 않은 조직입니다.',
+          );
+        await tx.$queryRaw`SELECT id FROM console_organization WHERE id = ${organization.id}::uuid FOR UPDATE`;
+        const identity = await tx.consoleIdentity.upsert({
+          where: { worksUserId: binding.worksUserId },
+          create: {
+            worksUserId: binding.worksUserId,
+            email: binding.email,
+            displayName: binding.displayName,
+            lastSyncedAt: now,
           },
-        },
+          update: {
+            ...(commonBindingId
+              ? {}
+              : {
+                  email: binding.email,
+                  displayName: binding.displayName,
+                }),
+            lastSyncedAt: now,
+          },
+        });
+        const membership = await tx.consoleMembership.findUnique({
+          where: {
+            organizationId_identityId: {
+              organizationId: organization.id,
+              identityId: identity.id,
+            },
+          },
+        });
+        if (
+          identity.status !== 'ACTIVE' ||
+          !membership ||
+          membership.status !== 'ACTIVE' ||
+          membership.worksRole !== binding.membershipRole
+        )
+          throw new ForbiddenException(
+            'Console 멤버십 또는 역할 승인이 필요합니다.',
+          );
+        const oldToken = this.cookie(request, SESSION_COOKIE);
+        const oldSession = oldToken
+          ? await tx.consoleSession.findUnique({
+              where: { hash: hash(oldToken) },
+            })
+          : null;
+        if (oldSession)
+          await tx.consoleSession.deleteMany({
+            where: { hash: oldSession.hash },
+          });
+        await tx.consoleSession.create({
+          data: {
+            hash: hash(token),
+            membershipId: membership.id,
+            worksRole: binding.membershipRole,
+            expiresAt,
+            ...(commonBindingId && {
+              worksBindingId: commonBindingId,
+              worksDisplayName: binding.displayName,
+              worksCompanyName: binding.organizationName,
+            }),
+          },
+        });
+        return oldSession;
+      })
+      .catch(async (error: unknown) => {
+        await this.revokeBinding(commonBindingId);
+        throw error;
       });
-      if (
-        identity.status !== 'ACTIVE' ||
-        !membership ||
-        membership.status !== 'ACTIVE' ||
-        membership.worksRole !== binding.membershipRole
-      )
-        throw new ForbiddenException(
-          'Console 멤버십 또는 역할 승인이 필요합니다.',
-        );
-      const oldToken = this.cookie(request, SESSION_COOKIE);
-      if (oldToken)
-        await tx.consoleSession.deleteMany({ where: { hash: hash(oldToken) } });
-      await tx.consoleSession.create({
-        data: {
-          hash: hash(token),
-          membershipId: membership.id,
-          worksRole: binding.membershipRole,
-          expiresAt,
-        },
-      });
-    });
+    await this.revokeBinding(previousSession?.worksBindingId);
     this.setCookie(
       response,
       SESSION_COOKIE,
@@ -261,7 +354,31 @@ export class ConsoleWorksAuthService {
     }
     if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method))
       this.assertOrigin(request);
+    let directoryAccess: ConsoleIdentityContext[typeof worksCommonAccess];
+    if (session.worksBindingId) {
+      if (!this.common.enabled()) return null;
+      const current = await this.common.introspect(session.worksBindingId);
+      if (
+        !current ||
+        current.bindingId !== session.worksBindingId ||
+        current.worksUserId !== membership.identity.worksUserId ||
+        current.worksOrganizationId !==
+          membership.organization.worksOrganizationId ||
+        current.membershipRole !== membership.worksRole ||
+        session.expiresAt.getTime() <= Date.now()
+      ) {
+        await this.prisma.consoleSession.deleteMany({
+          where: { hash: session.hash },
+        });
+        return null;
+      }
+      directoryAccess = {
+        bindingId: current.bindingId,
+        canReadDirectory: current.canReadDirectory,
+      };
+    }
     return {
+      [worksCommonAccess]: directoryAccess,
       authenticationSource: 'works-session',
       identityId: membership.identityId,
       worksUserId: membership.identity.worksUserId,
@@ -271,8 +388,10 @@ export class ConsoleWorksAuthService {
       organizationStatus: membership.organization.status,
       membershipId: membership.id,
       membershipStatus: membership.status,
-      displayName: membership.identity.displayName ?? '',
-      organizationName: membership.organization.displayName,
+      displayName:
+        session.worksDisplayName ?? membership.identity.displayName ?? '',
+      organizationName:
+        session.worksCompanyName ?? membership.organization.displayName,
       permissions: CONSOLE_PERMISSIONS.filter((permission) =>
         membership.permissions.includes(permission),
       ),
@@ -282,11 +401,32 @@ export class ConsoleWorksAuthService {
   async logout(request: Request, response: Response) {
     this.assertOrigin(request);
     const token = this.cookie(request, SESSION_COOKIE);
-    if (token)
+    if (token) {
+      const session = await this.prisma.consoleSession.findUnique({
+        where: { hash: hash(token) },
+      });
       await this.prisma.consoleSession.deleteMany({
         where: { hash: hash(token) },
       });
+      await this.revokeBinding(session?.worksBindingId);
+    }
     this.setCookie(response, SESSION_COOKIE, '', 0);
     response.status(204).end();
+  }
+
+  private async revokeBinding(bindingId?: string | null) {
+    if (!bindingId) return;
+    try {
+      const response = await this.common.request('revoke', {
+        bindingId,
+        body: {},
+      });
+      if (response.status !== 204 && response.status !== 401)
+        this.logger.warn(
+          `Works binding revoke failed: status=${response.status}`,
+        );
+    } catch {
+      this.logger.warn('Works binding revoke failed: request');
+    }
   }
 }

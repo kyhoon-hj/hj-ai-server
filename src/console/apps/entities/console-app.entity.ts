@@ -1,6 +1,12 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class ConsoleAppEntity {
+  @ApiProperty({ description: '일반 및 Works 채팅 API 사용 허용' })
+  chatEnabled!: boolean;
+
+  @ApiProperty({ type: String, nullable: true })
+  defaultModelId!: string | null;
+
   @ApiProperty({
     type: Number,
     nullable: true,

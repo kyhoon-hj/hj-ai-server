@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { writeAmanoContractError } from '../../amano/amano-search-http';
 import { readAwsAttempts } from '../aws/aws-attempts';
 import {
   summarizeAwsMetrics,
@@ -54,6 +55,15 @@ export class StructuredHttpExceptionFilter implements ExceptionFilter {
         : this.toErrorCode(status);
 
     response.setHeader(CORRELATION_ID_HEADER, requestId);
+    if (writeAmanoContractError(request, response, status, code)) return;
+    if (
+      status === 429 &&
+      'retryAfterSeconds' in body &&
+      typeof body.retryAfterSeconds === 'number' &&
+      Number.isSafeInteger(body.retryAfterSeconds) &&
+      body.retryAfterSeconds >= 0
+    )
+      response.setHeader('Retry-After', String(body.retryAfterSeconds));
     response.status(status).json({
       statusCode: status,
       message,

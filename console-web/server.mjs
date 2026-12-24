@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
+import { redirectAuthError, serveAuthError } from './auth-error.mjs';
 import { AI_SERVER_STANDARD_PORT, CONSOLE_WEB_PORT } from './port.config.mjs';
 
 const publicDirectory = fileURLToPath(new URL('./public/', import.meta.url));
@@ -59,6 +60,7 @@ async function readRequestBody(request, maxBytes = 1_048_576) {
 }
 
 async function proxyConsoleApi(request, response, aiServerOrigin) {
+  const authDocument = request.method === 'GET' && ['/console/auth/login', '/console/auth/callback'].includes(new URL(request.url, 'http://console.local').pathname);
   const requestPath = request.url.startsWith('/console/auth/')
     ? request.url.replace('/console/auth/', '/console-api/v1/auth/')
     : request.url;
@@ -79,7 +81,9 @@ async function proxyConsoleApi(request, response, aiServerOrigin) {
       ? configuredUploadMb
       : 30;
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), upload ? 120_000 : 10_000);
+  const worksRoundTrips = target.pathname === '/console-api/v1/auth/callback' ||
+    /^\/console-api\/v1\/members(?:\/|$)/.test(target.pathname);
+  const timeout = setTimeout(() => controller.abort(), upload ? 120_000 : worksRoundTrips ? 25_000 : 10_000);
   try {
     const body = ['GET', 'HEAD'].includes(request.method)
       ? undefined
@@ -103,6 +107,12 @@ async function proxyConsoleApi(request, response, aiServerOrigin) {
       signal: controller.signal,
     });
     const payload = Buffer.from(await upstream.arrayBuffer());
+    if (authDocument && upstream.status >= 400) {
+      let code;
+      try { code = JSON.parse(payload.toString('utf8')).code; } catch { /* Never render upstream error bodies. */ }
+      redirectAuthError(response, upstream.status, code, upstream.headers.getSetCookie());
+      return;
+    }
     response.writeHead(upstream.status, {
       'content-type':
         upstream.headers.get('content-type') ?? 'application/json',
@@ -114,6 +124,7 @@ async function proxyConsoleApi(request, response, aiServerOrigin) {
         ? { 'set-cookie': upstream.headers.getSetCookie() }
         : {}),
       ...(upstream.headers.get('location') ? { location: upstream.headers.get('location') } : {}),
+      ...(upstream.headers.get('retry-after') ? { 'retry-after': upstream.headers.get('retry-after') } : {}),
       'referrer-policy': 'no-referrer',
       ...(upstream.headers.get('content-disposition')
         ? { 'content-disposition': upstream.headers.get('content-disposition') }
@@ -127,6 +138,10 @@ async function proxyConsoleApi(request, response, aiServerOrigin) {
     });
     response.end(payload);
   } catch (error) {
+    if (authDocument) {
+      redirectAuthError(response, 502);
+      return;
+    }
     const timedOut = error?.name === 'AbortError';
     const tooLarge = error?.message === 'REQUEST_BODY_TOO_LARGE';
     response.writeHead(tooLarge ? 413 : timedOut ? 504 : 502, {
@@ -187,7 +202,7 @@ async function proxyPlaygroundAnswer(request, response, aiServerOrigin) {
     return;
   }
 
-  const target = new URL('/knowledge/answers', aiServerOrigin);
+  const target = new URL('/console-api/v1/playground/answers', aiServerOrigin);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 60_000);
   try {
@@ -199,6 +214,11 @@ async function proxyPlaygroundAnswer(request, response, aiServerOrigin) {
         'content-type': 'application/json',
         appkey,
         'x-correlation-id': request.headers['x-correlation-id'] ?? randomUUID(),
+        ...(request.headers.cookie ? { cookie: request.headers.cookie } : {}),
+        ...(request.headers.origin ? { origin: request.headers.origin } : {}),
+        ...(request.headers['x-console-playground-app-id']
+          ? { 'x-console-playground-app-id': singleHeader(request.headers['x-console-playground-app-id']) }
+          : {}),
       },
       body,
       redirect: 'manual',
@@ -241,7 +261,14 @@ export function createConsoleWebServer(options = {}) {
     process.env.AI_SERVER_ORIGIN ??
     `http://127.0.0.1:${AI_SERVER_STANDARD_PORT}`;
   return createServer(async (request, response) => {
+    response.setHeader('Referrer-Policy', 'no-referrer');
+    response.setHeader('X-Content-Type-Options', 'nosniff');
+    response.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'");
     const url = new URL(request.url ?? '/', 'http://console.local');
+    if (request.method === 'GET' && url.pathname === '/console/auth/error') {
+      serveAuthError(response, url.searchParams.get('reason'));
+      return;
+    }
     if (url.pathname.startsWith('/console-api/') || ['/console/auth/login', '/console/auth/callback'].includes(url.pathname)) {
       await proxyConsoleApi(request, response, aiServerOrigin);
       return;

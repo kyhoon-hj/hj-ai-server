@@ -41,7 +41,10 @@ export function parseRagAnswer(
   }
   let value: unknown;
   try {
-    value = JSON.parse(text);
+    const fencedJson = /^\s*```json[ \t]*\r?\n([\s\S]+?)\r?\n```\s*$/i.exec(
+      text,
+    );
+    value = JSON.parse(fencedJson?.[1] ?? text);
   } catch {
     return fallback('invalid_model_response');
   }

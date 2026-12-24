@@ -14,8 +14,10 @@ test('actual detail submit handler sends quota fields and leaves log filters unc
   const values = new Map([['appname', 'Quota'], ['remark', 'Test'], ['status', 'active'], ['monthlyRequestLimit', '1'], ['monthlyTokenLimit', '10000']]);
   const calls = [];
   const element = {};
+  const elements = { namedItem: name => name === 'chatEnabled' ? { dataset: { currentChat: 'true' } } : null };
+  values.set('chatEnabled', 'true');
   const context = vm.createContext({
-    event: { target: { id: 'detail-form', querySelector: () => element }, preventDefault() {} },
+    event: { target: { id: 'detail-form', elements, querySelector: () => element }, preventDefault() {} },
     route: () => ({ name: 'detail', appId: 'test-app' }),
     FormData: class { get(name) { return values.get(name); } },
     parseMonthlyLimit: sandbox.parseMonthlyLimit,
@@ -24,6 +26,9 @@ test('actual detail submit handler sends quota fields and leaves log filters unc
   });
   await vm.runInContext(`(async () => {${source.slice(start, end)}})()`, context);
   assert.deepEqual(calls, [{ id: 'test-app', payload: { appname: 'Quota', remark: 'Test', status: 'active', monthlyRequestLimit: 1, monthlyTokenLimit: 10000 } }]);
+  values.set('chatEnabled', 'false');
+  await vm.runInContext(`(async () => {${source.slice(start, end)}})()`, context);
+  assert.equal(calls[1].payload.chatEnabled, false);
   const filters = source.slice(source.indexOf('state.requestLogFilters = {'), start);
   assert.doesNotMatch(filters, /monthlyRequestLimit: parseMonthlyLimit/);
 });

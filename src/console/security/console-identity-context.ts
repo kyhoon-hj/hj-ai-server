@@ -10,6 +10,9 @@ export const CONSOLE_PERMISSIONS = [
   'logs:read',
   'knowledge:read',
   'knowledge:write',
+  'policies:read',
+  'policies:write',
+  'policies:approve',
   'members:read',
   'members:manage',
   'billing:read',
@@ -19,7 +22,10 @@ export const CONSOLE_PERMISSIONS = [
 
 export type ConsolePermission = (typeof CONSOLE_PERMISSIONS)[number];
 
+export const worksCommonAccess = Symbol('worksCommonAccess');
+
 export interface ConsoleIdentityContext {
+  [worksCommonAccess]?: { bindingId: string; canReadDirectory: boolean };
   authenticationSource: 'works-session' | 'test-fixture';
   identityId: string;
   worksUserId: string;

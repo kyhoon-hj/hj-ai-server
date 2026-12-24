@@ -1,0 +1,10 @@
+# Target EC2 overlay for the exported hj-ai-customer-inquiry Compose configuration.
+services:
+  customer-inquiry:
+    image: sha256:60b9e0bdbd676e258baf7303e534142a3f1eeab22f33644066c7eb06bfa0f947
+    pull_policy: never
+    command: ["node", "dist/src/main.js"]
+    environment:
+      HJ_AI_S3_BUCKET: ${HJ_AI_S3_BUCKET-hj-ai-service}
+      DATABASE_URL: ${HJ_AI_RUNTIME_DATABASE_URL:?Set the HJ AI runtime database URL}
+      KNOWLEDGE_INDEX_WORKER_ENABLED: "${HJ_AI_MIGRATION_WORKER_ENABLED:-false}"

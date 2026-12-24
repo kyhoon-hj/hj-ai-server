@@ -27,6 +27,7 @@ export class AppInfoService {
     appcode: true,
     allowedAccessLevels: true,
     status: true,
+    chatEnabled: true,
     appkeyExpiresAt: true,
     appkeyRotatedAt: true,
     previousAppkeyValidUntil: true,
@@ -70,6 +71,7 @@ export class AppInfoService {
           appcode: dto.appcode,
           allowedAccessLevels: dto.allowedAccessLevels,
           status: dto.status ?? 'active',
+          chatEnabled: dto.chatEnabled ?? false,
           s3Prefix: dto.s3Prefix ?? this.createDefaultS3Prefix(dto.appcode),
           defaultModelId: dto.defaultModelId,
           defaultEmbeddingModelId: dto.defaultEmbeddingModelId,
@@ -121,7 +123,7 @@ export class AppInfoService {
     return row;
   }
 
-  async update(id: string, dto: UpdateAppInfoDto) {
+  async update(id: string, dto: UpdateAppInfoDto, request?: AdminRequest) {
     await this.findOne(id);
 
     if (dto.appcode) {
@@ -129,13 +131,14 @@ export class AppInfoService {
     }
 
     try {
-      return await this.prisma.appInfo.update({
+      const row = await this.prisma.appInfo.update({
         where: { id },
         data: {
           appname: dto.appname,
           appcode: dto.appcode,
           allowedAccessLevels: dto.allowedAccessLevels,
           status: dto.status,
+          chatEnabled: dto.chatEnabled ?? undefined,
           s3Prefix: dto.s3Prefix,
           defaultModelId: dto.defaultModelId,
           defaultEmbeddingModelId: dto.defaultEmbeddingModelId,
@@ -147,6 +150,18 @@ export class AppInfoService {
         },
         select: this.publicSelect,
       });
+      if (dto.chatEnabled != null) {
+        await this.securityAudit.record({
+          eventType: 'APP_CHAT_PERMISSION_SET',
+          actorType: 'platform-admin',
+          appId: row.id,
+          appcode: row.appcode,
+          credentialSlot: request?.admin?.credentialSlot,
+          requestId: request?.correlationId,
+          metadata: { chatEnabled: row.chatEnabled },
+        });
+      }
+      return row;
     } catch (error) {
       this.rethrowAppCodeConflict(error, dto.appcode ?? 'unknown');
     }
@@ -239,7 +254,11 @@ export class AppInfoService {
     };
   }
 
-  async validateAppKey(appkey: string) {
+  async validateAppKey(
+    appkey: string,
+    access: 'general' | 'amano' = 'general',
+  ) {
+    const amanoAppId = this.configService.get<string>('AMANO_SCOPE_APP_ID');
     if (!this.isValidAppKeySignature(appkey)) {
       return null;
     }
@@ -258,6 +277,7 @@ export class AppInfoService {
         appcode: true,
         allowedAccessLevels: true,
         status: true,
+        chatEnabled: true,
         s3Prefix: true,
         defaultModelId: true,
         defaultEmbeddingModelId: true,
@@ -277,7 +297,14 @@ export class AppInfoService {
       },
     });
 
-    if (!row) return null;
+    // Reserve the AMANO app ID even when its dedicated API is disabled.
+    if (!row || (row.id === amanoAppId) !== (access === 'amano')) return null;
+    if (
+      access === 'amano' &&
+      !(row.appkeyHash === hashed && row.appkeyExpiresAt) &&
+      row.previousAppkeyHash !== hashed
+    )
+      return null;
 
     const now = new Date();
     const currentMatches = row.appkeyHash === hashed || row.appkey === appkey;
@@ -302,6 +329,7 @@ export class AppInfoService {
       appcode: row.appcode,
       allowedAccessLevels: row.allowedAccessLevels,
       status: row.status,
+      chatEnabled: row.chatEnabled,
       s3Prefix: row.s3Prefix,
       defaultModelId: row.defaultModelId,
       defaultEmbeddingModelId: row.defaultEmbeddingModelId,

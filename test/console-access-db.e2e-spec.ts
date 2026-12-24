@@ -1,4 +1,6 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
@@ -16,13 +18,15 @@ import {
   CONSOLE_IDENTITY_CONTEXT_RESOLVER,
   type ConsoleIdentityContextResolver,
 } from '../src/console/security/console-identity-context.resolver';
-import type {
-  ConsoleIdentityContext,
-  ConsolePermission,
-  ConsoleRequest,
+import {
+  worksCommonAccess,
+  type ConsoleIdentityContext,
+  type ConsolePermission,
+  type ConsoleRequest,
 } from '../src/console/security/console-identity-context';
 import { DEVELOPMENT_CONSOLE_IDENTITY } from '../src/console/security/console-development-fixture';
 import { validateEnvironment } from '../src/config/environment';
+import { WORKS_COMMON_VERSION } from '../src/console/security/works-common-client';
 
 const suite =
   process.env.RUN_CONSOLE_ACCESS_DB === 'true' ? describe : describe.skip;
@@ -30,6 +34,7 @@ const suite =
 type IdentityName =
   | 'admin-a'
   | 'developer-a'
+  | 'writer-a'
   | 'knowledge-a'
   | 'viewer-a'
   | 'admin-b'
@@ -64,8 +69,12 @@ suite('Console M3 organization and permission HTTP contracts', () => {
   let logBId: string;
   let knowledgeFileAId: string;
   let knowledgeFileBId: string;
-  const lifecycleText =
-    'The cobalt kettle return deadline is 17 days after purchase.';
+  const faqTitle = '개발 검수 FAQ · 게시 공지';
+  const faqQuestion =
+    '게시 공지의 종료 일시가 비어 있으면 AMANO 화면에 어떻게 표시되나요?';
+  const faqAnswer =
+    '게시 공지 상세의 ‘게시 종료’ 항목에 ‘미기재’로 표시됩니다.';
+  const objects = new Map<string, Buffer>();
   const vector = Array.from({ length: 1024 }, (_, index) =>
     index === 0 ? 1 : 0,
   );
@@ -136,21 +145,27 @@ suite('Console M3 organization and permission HTTP contracts', () => {
       .useValue(resolver)
       .overrideProvider(StorageService)
       .useValue({
-        uploadFile: jest.fn((file: Express.Multer.File, appcode: string) =>
-          Promise.resolve({
-            bucket: 'internal-test-bucket',
-            key: `${appcode}/${randomUUID()}`,
-            url: null,
-            originalName: file.originalname,
-            mimetype: file.mimetype,
-            size: file.size,
-          }),
+        uploadFile: jest.fn(
+          async (file: Express.Multer.File, appcode: string) => {
+            const key = `${appcode}/${randomUUID()}`;
+            objects.set(key, file.buffer ?? (await readFile(file.path)));
+            return {
+              bucket: 'internal-test-bucket',
+              key,
+              url: null,
+              originalName: file.originalname,
+              mimetype: file.mimetype,
+              size: file.size,
+            };
+          },
         ),
         deleteFile: jest.fn().mockResolvedValue(undefined),
-        downloadFileBuffer: jest.fn().mockResolvedValue({
-          body: Buffer.from(lifecycleText),
-          contentType: 'text/plain',
-        }),
+        downloadFileBuffer: jest.fn((key: string) =>
+          Promise.resolve({
+            body: objects.get(key),
+            contentType: 'text/plain',
+          }),
+        ),
       })
       .overrideProvider(EmbeddingService)
       .useValue({
@@ -159,6 +174,7 @@ suite('Console M3 organization and permission HTTP contracts', () => {
       })
       .compile();
     app = module.createNestApplication({ logger: false });
+    app.get(ConfigService).set('BEDROCK_MODEL_ID', 'test-converse');
     app.useGlobalPipes(
       new ValidationPipe({
         transform: true,
@@ -260,6 +276,10 @@ suite('Console M3 organization and permission HTTP contracts', () => {
       'MEMBER',
     );
     await createIdentity('admin-b', organizationB, ADMIN_PERMISSIONS, 'ADMIN');
+    identities.set('writer-a', {
+      ...identities.get('developer-a')!,
+      permissions: ['apps:read', 'apps:write'],
+    });
     identities.set('disabled-user', {
       ...adminA,
       identityStatus: 'DISABLED',
@@ -444,6 +464,7 @@ suite('Console M3 organization and permission HTTP contracts', () => {
       .set(as('admin-a'))
       .send({ appname: 'Created through HTTP', remark: 'M3-02' })
       .expect(201);
+    expect(created.body).toMatchObject({ chatEnabled: false });
     const createdBody = created.body as unknown as { id: string };
     expect(
       await prisma.consoleAppOwnership.findUnique({
@@ -459,6 +480,67 @@ suite('Console M3 organization and permission HTTP contracts', () => {
       .get(`/console-api/v1/apps/${appB.id}`)
       .set(as('admin-a'))
       .expect(404);
+  });
+
+  it('scopes chat settings to app writers in each organization', async () => {
+    const path = '/console-api/v1/apps';
+    for (const writer of ['writer-a', 'admin-b'] as const) {
+      const other = writer === 'writer-a' ? 'admin-b' : 'writer-a';
+      const created = await request(server)
+        .post(path)
+        .set(as(writer))
+        .send({ appname: 'Chat settings', chatEnabled: true })
+        .expect(201);
+      const { id } = created.body as { id: string };
+      expect(created.body).toMatchObject({ chatEnabled: true });
+      const url = path + '/' + id;
+      await request(server)
+        .patch(url)
+        .set(as(other))
+        .send({ chatEnabled: false })
+        .expect(404);
+      if (writer === 'writer-a') {
+        await request(server)
+          .patch(url)
+          .set(as('viewer-a'))
+          .send({ chatEnabled: false })
+          .expect(403);
+      }
+      for (const chatEnabled of [null, 'false', 0]) {
+        await request(server)
+          .patch(url)
+          .set(as(writer))
+          .send({ chatEnabled })
+          .expect(400);
+      }
+      await request(server)
+        .patch(url)
+        .set(as(writer))
+        .send({ remark: 'Keep chat' })
+        .expect(200);
+      const list = await request(server).get(path).set(as(writer)).expect(200);
+      expect(list.body).toContainEqual(
+        expect.objectContaining({ id, chatEnabled: true }),
+      );
+      await request(server)
+        .patch(url)
+        .set(as(writer))
+        .send({ chatEnabled: false })
+        .expect(200);
+      const detail = await request(server).get(url).set(as(writer)).expect(200);
+      expect(detail.body).toMatchObject({
+        chatEnabled: false,
+        remark: 'Keep chat',
+      });
+      await request(server)
+        .patch(url)
+        .set(as(writer))
+        .send({ chatEnabled: true })
+        .expect(200);
+      expect(
+        await prisma.appInfo.findUniqueOrThrow({ where: { id } }),
+      ).toMatchObject({ chatEnabled: true });
+    }
   });
 
   it('separates credential permissions, ownership and secret storage', async () => {
@@ -1095,7 +1177,7 @@ suite('Console M3 organization and permission HTTP contracts', () => {
         maxStorageMb: 10,
         defaultModelId: 'test-converse',
         defaultEmbeddingModelId: 'fixed-vector',
-        allowedAccessLevels: ['PUBLIC'],
+        allowedAccessLevels: ['INTERNAL'],
       },
     });
     const credential = app.get(AppInfoService).createAppKeyMaterial({
@@ -1118,7 +1200,7 @@ suite('Console M3 organization and permission HTTP contracts', () => {
             {
               text: JSON.stringify({
                 answerable: true,
-                answer: 'The return deadline is 17 days after purchase.',
+                answer: faqAnswer,
                 sourceIndexes: [1],
               }),
             },
@@ -1136,15 +1218,14 @@ suite('Console M3 organization and permission HTTP contracts', () => {
     const uploaded = await request(server)
       .post(`${base}/files`)
       .set(as('knowledge-a'))
-      .attach('file', Buffer.from(lifecycleText), 'cobalt-kettle.txt')
+      .attach('file', resolve('fixtures', 'amano', `${faqTitle}.txt`))
       .expect(201);
+    expect(uploaded.body).toMatchObject({
+      originalName: `${faqTitle}.txt`,
+      businessStatus: 'DRAFT',
+    });
     const fileId = String((uploaded.body as { id: string }).id);
     const filePath = `${base}/files/${fileId}`;
-    await request(server)
-      .patch(`${filePath}/policy`)
-      .set(as('knowledge-a'))
-      .send({ accessLevel: 'PUBLIC', businessStatus: 'PUBLISHED' })
-      .expect(200);
     const index = await request(server)
       .post(`${filePath}/index-jobs`)
       .set(as('knowledge-a'))
@@ -1161,16 +1242,52 @@ suite('Console M3 organization and permission HTTP contracts', () => {
     expect(
       await prisma.knowledgeChunk.count({ where: { fileId } }),
     ).toBeGreaterThan(0);
-    await prisma.knowledgeFile.updateMany({
-      where: { appcode: appA.appcode, id: { not: fileId } },
-      data: { businessStatus: 'DRAFT' },
+    const sourcePath = `${filePath}/source`;
+    const source = await request(server)
+      .get(sourcePath)
+      .set(as('knowledge-a'))
+      .expect(200);
+    expect(source.body).toMatchObject({
+      fileId,
+      chunkNo: 0,
+      chunkCount: 1,
+      content: `${faqTitle}\n\n질문: ${faqQuestion}\n답변: ${faqAnswer}`,
     });
+    await request(server).get(sourcePath).set(as('viewer-a')).expect(403);
+    await request(server).get(sourcePath).set(as('admin-b')).expect(404);
+    const askPlayground = () =>
+      request(server)
+        .post('/console-api/v1/playground/answers')
+        .set(as('knowledge-a'))
+        .set('appkey', credential.appkey)
+        .set('x-console-playground-app-id', appA.id)
+        .send({ query: faqQuestion, strict: true, includeSources: true });
+    const draft = await askPlayground().expect(200);
+    expect(draft.body).toMatchObject({ sources: [], retrieval: { count: 0 } });
+    expect(send).not.toHaveBeenCalled();
+    await request(server)
+      .patch(`${filePath}/policy`)
+      .set(as('knowledge-a'))
+      .send({ businessStatus: 'PUBLISHED' })
+      .expect(200);
+    const published = await askPlayground().expect(200);
+    const chunkId = (source.body as { id: string }).id;
+    expect(published.body).toMatchObject({
+      answer: faqAnswer,
+      sources: [{ fileId, chunkId }],
+    });
+    await request(server)
+      .get(sourcePath)
+      .query({ chunkId })
+      .set(as('knowledge-a'))
+      .expect(200)
+      .expect(({ body }) => expect(body).toEqual(source.body));
 
     const answer = await request(server)
       .post('/knowledge/answers')
       .set('appkey', credential.appkey)
       .send({
-        query: 'When can I return the cobalt kettle?',
+        query: faqQuestion,
         strict: true,
         includeSources: true,
       })
@@ -1180,7 +1297,7 @@ suite('Console M3 organization and permission HTTP contracts', () => {
       answerStatus: 'answered',
     });
     expect(JSON.stringify(answer.body)).toContain(fileId);
-    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledTimes(2);
 
     const reindex = await request(server)
       .post(`${filePath}/reindex-jobs`)
@@ -1210,13 +1327,689 @@ suite('Console M3 organization and permission HTTP contracts', () => {
       .post('/knowledge/answers')
       .set('appkey', credential.appkey)
       .send({
-        query: 'When can I return the cobalt kettle?',
+        query: faqQuestion,
         strict: true,
         includeSources: true,
       })
       .expect(200);
     expect(afterArchive.body).toMatchObject({ answerable: false, sources: [] });
-    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it('applies role permissions and DB revocation to real sessions across two organizations', async () => {
+    const config = app.get(ConfigService);
+    config.set('CONSOLE_WORKS_SSO_ENABLED', 'true');
+    config.set('CONSOLE_PUBLIC_ORIGIN', 'https://console.test');
+    config.set('WORKS_PUBLIC_ORIGIN', 'https://works.test');
+    config.set('WORKS_API_ORIGIN', 'https://works-api.test');
+    config.set('WORKS_CONSOLE_CLIENT_ID', 'console-client');
+    config.set('WORKS_CONSOLE_CLIENT_SECRET', 'server-only-secret');
+    const fetchMock = jest.spyOn(globalThis, 'fetch');
+    try {
+      for (const name of ['viewer-a', 'knowledge-a', 'admin-b'] as const) {
+        const identity = identities.get(name)!;
+        fetchMock.mockImplementation(() =>
+          Promise.resolve(
+            new Response(
+              JSON.stringify({
+                userId: identity.worksUserId,
+                tenantId: identity.worksOrganizationId,
+                membershipRole: name === 'admin-b' ? 'ADMIN' : 'MEMBER',
+                user: {
+                  id: identity.worksUserId,
+                  email: 'test@example.com',
+                  displayName: name,
+                },
+                tenant: {
+                  id: identity.worksOrganizationId,
+                  name: 'Test organization',
+                  slug: 'test-org',
+                },
+                expiresAt: new Date(Date.now() + 300_000).toISOString(),
+              }),
+              { status: 200 },
+            ),
+          ),
+        );
+        const login = await request(server)
+          .get('/console-api/v1/auth/login')
+          .expect(302);
+        const state = new URL(String(login.headers.location)).searchParams.get(
+          'state',
+        )!;
+        const callback = await request(server)
+          .get(`/console-api/v1/auth/callback?code=test-code&state=${state}`)
+          .set('Cookie', `hj_console_state=${state}`)
+          .expect(302);
+        const cookie = (callback.headers['set-cookie'] as unknown as string[])
+          .find((value) => value.startsWith('hj_console_session='))!
+          .split(';')[0];
+        const session = await request(server)
+          .get('/console-api/v1/auth/session')
+          .set('Cookie', cookie)
+          .expect(200);
+        expect(
+          (session.body as { permissions: ConsolePermission[] }).permissions,
+        ).toEqual(identity.permissions);
+        const ownApp = name === 'admin-b' ? appB : appA;
+        const foreignApp = name === 'admin-b' ? appA : appB;
+        await request(server)
+          .get(`/console-api/v1/apps/${ownApp.id}`)
+          .set('Cookie', cookie)
+          .expect(200);
+        await request(server)
+          .get(`/console-api/v1/apps/${foreignApp.id}`)
+          .set('Cookie', cookie)
+          .expect(404);
+        await request(server)
+          .get(`/console-api/v1/apps/${ownApp.id}/knowledge/files`)
+          .set('Cookie', cookie)
+          .expect(name === 'viewer-a' ? 403 : 200);
+        if (name !== 'admin-b') {
+          await request(server)
+            .patch(`/console-api/v1/apps/${ownApp.id}`)
+            .set('Cookie', cookie)
+            .set('Origin', 'https://console.test')
+            .send({ appname: 'Denied mutation' })
+            .expect(403);
+        }
+        await prisma.consoleMembership.update({
+          where: { id: identity.membershipId },
+          data: { permissions: [] },
+        });
+        await request(server)
+          .get('/console-api/v1/apps')
+          .set('Cookie', cookie)
+          .expect(403);
+        await prisma.consoleMembership.update({
+          where: { id: identity.membershipId },
+          data: {
+            permissions: [...identity.permissions],
+            worksRole: name === 'admin-b' ? 'MEMBER' : 'ADMIN',
+          },
+        });
+        await request(server)
+          .get('/console-api/v1/auth/session')
+          .set('Cookie', cookie)
+          .expect(401);
+        await prisma.consoleMembership.update({
+          where: { id: identity.membershipId },
+          data: { worksRole: name === 'admin-b' ? 'ADMIN' : 'MEMBER' },
+        });
+        await request(server)
+          .get('/console-api/v1/auth/session')
+          .set('Cookie', cookie)
+          .expect(401);
+      }
+    } finally {
+      fetchMock.mockRestore();
+      config.set('CONSOLE_WORKS_SSO_ENABLED', 'false');
+      for (const name of ['viewer-a', 'knowledge-a', 'admin-b'] as const) {
+        const identity = identities.get(name)!;
+        await prisma.consoleMembership.update({
+          where: { id: identity.membershipId },
+          data: {
+            permissions: [...identity.permissions],
+            worksRole: name === 'admin-b' ? 'ADMIN' : 'MEMBER',
+          },
+        });
+      }
+    }
+  });
+
+  it('approves Works directory members only within the company and revokes their sessions', async () => {
+    const admin = identities.get('admin-a')!;
+    const otherAdmin = identities.get('admin-b')!;
+    const userId = randomUUID();
+    const otherUserId = randomUUID();
+    const bindingA = randomUUID();
+    const bindingB = randomUUID();
+    const worksCursor =
+      Buffer.from(JSON.stringify({ binding: bindingA })).toString('base64url') +
+      '.signature';
+    const membersPath = '/console-api/v1/members';
+    const permissionsPath = (id: string) => `${membersPath}/${id}/permissions`;
+    const config = app.get(ConfigService);
+    const settings = {
+      CONSOLE_WORKS_DIRECTORY_ENABLED: 'true',
+      CONSOLE_WORKS_COMMON_API_ENABLED: 'true',
+      CONSOLE_WORKS_SSO_ENABLED: 'true',
+      CONSOLE_PUBLIC_ORIGIN: 'https://console.test',
+      WORKS_API_ORIGIN: 'https://directory.test',
+      WORKS_CONSOLE_CLIENT_ID: 'fixture-client',
+      WORKS_CONSOLE_CLIENT_SECRET: 'fixture-secret',
+    };
+    const previous = Object.fromEntries(
+      Object.keys(settings).map((key) => [key, config.get<string>(key)]),
+    );
+    const directory = jest
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation((url, init) => {
+        if (!(url instanceof URL))
+          throw new Error('Unexpected directory request');
+        const headers = new Headers(init?.headers);
+        expect(headers.get('authorization')).toBe(
+          'Basic ' +
+            Buffer.from('fixture-client:fixture-secret').toString('base64'),
+        );
+        expect(headers.get('x-contract-version')).toBe(WORKS_COMMON_VERSION);
+        const binding = headers.get('x-delegation-binding');
+        expect([bindingA, bindingB]).toContain(binding);
+        const isCompanyA = binding === bindingA;
+        const path = '/api/v1/integrations/v1/company/members';
+        expect(url.origin).toBe('https://directory.test');
+        expect(init?.method).toBe('GET');
+        expect(init?.body).toBeUndefined();
+        const company = {
+          tenantId: isCompanyA
+            ? admin.worksOrganizationId
+            : otherAdmin.worksOrganizationId,
+          name: isCompanyA ? 'Works company A' : 'Works company B',
+        };
+        const member = {
+          userId: isCompanyA ? userId : otherUserId,
+          name: 'Works registered member',
+          membershipRole: 'MEMBER',
+          ...(isCompanyA && { department: ' Platform ', position: 'Lead' }),
+        };
+        if (url.pathname !== path) {
+          expect(url.pathname.startsWith(path + '/')).toBe(true);
+          expect(url.search).toBe('');
+          return Promise.resolve(
+            url.pathname === path + '/' + member.userId
+              ? Response.json({ company, member })
+              : new Response(null, { status: 404 }),
+          );
+        }
+        expect(url.searchParams.get('limit')).toBe('50');
+        const cursor = url.searchParams.get('cursor');
+        if (cursor) expect(cursor).toBe(worksCursor);
+        return Promise.resolve(
+          Response.json({
+            company,
+            members: cursor ? [] : [member],
+            nextCursor: isCompanyA && !cursor ? worksCursor : null,
+          }),
+        );
+      });
+    try {
+      for (const [key, value] of Object.entries(settings))
+        config.set(key, value);
+      admin[worksCommonAccess] = {
+        bindingId: bindingA,
+        canReadDirectory: true,
+      };
+      otherAdmin[worksCommonAccess] = {
+        bindingId: bindingB,
+        canReadDirectory: true,
+      };
+      await request(server).get(membersPath).expect(401);
+      await request(server).get(membersPath).set(as('viewer-a')).expect(403);
+      const page = await request(server)
+        .get(membersPath)
+        .set(as('admin-a'))
+        .expect(200)
+        .expect(({ body }) => {
+          expect(body).toMatchObject({
+            company: { name: 'Works company A' },
+            source: 'works',
+            items: [
+              {
+                userId,
+                department: 'Platform',
+                position: 'Lead',
+                consoleStatus: 'UNREGISTERED',
+                canEdit: true,
+              },
+            ],
+          });
+        });
+      const { nextCursor } = page.body as { nextCursor: string };
+      expect(nextCursor).toBeTruthy();
+      expect(nextCursor).not.toContain(worksCursor);
+      expect(
+        Buffer.from(nextCursor, 'base64url').toString('utf8'),
+      ).not.toContain(bindingA);
+      await request(server)
+        .get(membersPath)
+        .set(as('admin-a'))
+        .query({ cursor: nextCursor })
+        .expect(200)
+        .expect(({ body }) =>
+          expect(body).toMatchObject({ items: [], nextCursor: null }),
+        );
+      await request(server)
+        .get(membersPath)
+        .set(as('admin-b'))
+        .query({ cursor: nextCursor })
+        .expect(400);
+      await request(server)
+        .get(membersPath)
+        .set(as('admin-b'))
+        .expect(200)
+        .expect(({ body }) =>
+          expect(body).toMatchObject({
+            items: [{ userId: otherUserId, department: null, position: null }],
+          }),
+        );
+      await request(server)
+        .put(permissionsPath(userId))
+        .set(as('viewer-a'))
+        .send({ permissions: ['apps:read'] })
+        .expect(403);
+      await request(server)
+        .put(permissionsPath(otherUserId))
+        .set(as('admin-a'))
+        .send({ permissions: ['apps:read'] })
+        .expect(404);
+      await request(server)
+        .put(permissionsPath(admin.worksUserId))
+        .set(as('admin-a'))
+        .send({ permissions: ['apps:read'] })
+        .expect(403);
+      await request(server)
+        .put(permissionsPath(userId))
+        .set(as('admin-a'))
+        .send({ permissions: ['members:manage'] })
+        .expect(403);
+      await request(server)
+        .put(permissionsPath(userId))
+        .set(as('admin-a'))
+        .send({ permissions: ['apps:read'] })
+        .expect(200)
+        .expect(({ body }) => {
+          expect(body).toMatchObject({
+            status: 'ACTIVE',
+            permissions: ['apps:read'],
+          });
+        });
+      const membership = await prisma.consoleMembership.findFirstOrThrow({
+        where: {
+          organizationId: admin.organizationId,
+          identity: { worksUserId: userId },
+        },
+      });
+      expect(membership.worksRole).toBe('MEMBER');
+      const token = randomBytes(32).toString('base64url');
+      await prisma.consoleSession.create({
+        data: {
+          hash: createHash('sha256').update(token).digest('hex'),
+          membershipId: membership.id,
+          worksRole: 'MEMBER',
+          expiresAt: new Date(Date.now() + 120_000),
+        },
+      });
+      const cookie = `hj_console_session=${token}`;
+      await request(server)
+        .get('/console-api/v1/auth/session')
+        .set('Cookie', cookie)
+        .expect(200);
+      await request(server)
+        .delete(permissionsPath(userId))
+        .set(as('admin-b'))
+        .expect(404);
+      config.set('CONSOLE_WORKS_DIRECTORY_ENABLED', 'false');
+      await request(server)
+        .get(membersPath)
+        .set(as('admin-a'))
+        .expect(200)
+        .expect(({ body }) => {
+          expect(body).toMatchObject({
+            source: 'console',
+            worksEnabled: false,
+          });
+          const { items } = body as { items: { userId: string }[] };
+          expect(items.find((item) => item.userId === userId)).toMatchObject({
+            canEdit: false,
+            canRevoke: true,
+          });
+        });
+      await request(server)
+        .delete(permissionsPath(userId))
+        .set(as('admin-a'))
+        .expect(204);
+      await request(server)
+        .get('/console-api/v1/auth/session')
+        .set('Cookie', cookie)
+        .expect(401);
+      expect(
+        await prisma.consoleSession.count({
+          where: { membershipId: membership.id },
+        }),
+      ).toBe(0);
+      expect(
+        await prisma.consoleMembership.findUnique({
+          where: { id: membership.id },
+        }),
+      ).toMatchObject({ status: 'REMOVED', permissions: [] });
+      expect(
+        await prisma.securityAuditEvent.count({
+          where: {
+            consoleOrganizationId: admin.organizationId,
+            eventType: 'CONSOLE_MEMBER_ACCESS_REVOKED',
+          },
+        }),
+      ).toBe(1);
+    } finally {
+      delete admin[worksCommonAccess];
+      delete otherAdmin[worksCommonAccess];
+      directory.mockRestore();
+      for (const [key, value] of Object.entries(previous))
+        config.set(key, value);
+    }
+  });
+
+  it('requires live Works scope and Console read permission for a MEMBER to see the company directory', async () => {
+    const config = app.get(ConfigService);
+    const settings = {
+      CONSOLE_WORKS_SSO_ENABLED: 'true',
+      CONSOLE_WORKS_COMMON_API_ENABLED: 'true',
+      CONSOLE_WORKS_DIRECTORY_ENABLED: 'true',
+      CONSOLE_PUBLIC_ORIGIN: 'https://console.test',
+      WORKS_PUBLIC_ORIGIN: 'https://works.test',
+      WORKS_API_ORIGIN: 'https://works-api.test',
+      WORKS_CONSOLE_IDENTITY_ISSUER: 'https://issuer.test',
+      WORKS_CONSOLE_CLIENT_ID: 'console-client',
+      WORKS_CONSOLE_CLIENT_SECRET: 'server-only-secret',
+    };
+    const previous = Object.fromEntries(
+      Object.keys(settings).map((key) => [key, config.get<string>(key)]),
+    );
+    const viewer = identities.get('viewer-a')!;
+    const bindingId = randomUUID();
+    const staffId = randomUUID();
+    const token = randomBytes(32).toString('base64url');
+    const hash = createHash('sha256').update(token).digest('hex');
+    const expiresAt = new Date(Date.now() + 120_000);
+    const membership = { id: viewer.membershipId };
+    const path = '/console-api/v1/members';
+    const staffPath = `${path}/${staffId}/permissions`;
+    const cookie = `hj_console_session=${token}`;
+    let scopes = ['company-directory:read'];
+    const directory = jest.fn(() =>
+      Response.json({
+        company: { tenantId: viewer.worksOrganizationId, name: 'Company A' },
+        members: [
+          {
+            userId: staffId,
+            name: 'Unregistered employee',
+            membershipRole: 'MEMBER',
+            department: 'Quality',
+            position: null,
+          },
+        ],
+        nextCursor: null,
+      }),
+    );
+    const fetchMock = jest
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation((input, init) => {
+        if (!(input instanceof URL))
+          throw new Error('Unexpected Works request');
+        expect(new Headers(init?.headers).get('x-delegation-binding')).toBe(
+          bindingId,
+        );
+        if (input.pathname === '/api/v1/integrations/v1/company/members')
+          return Promise.resolve(directory());
+        expect(input.pathname).toBe('/api/v1/integrations/v1/introspect');
+        return Promise.resolve(
+          Response.json({
+            active: true,
+            contractVersion: WORKS_COMMON_VERSION,
+            bindingId,
+            identityIssuer: settings.WORKS_CONSOLE_IDENTITY_ISSUER,
+            userId: viewer.worksUserId,
+            tenantId: viewer.worksOrganizationId,
+            membershipRole: 'MEMBER',
+            accessContext: { mode: 'MEMBER', directoryVisible: true },
+            scopes,
+            expiresAt: expiresAt.toISOString(),
+          }),
+        );
+      });
+
+    try {
+      for (const [key, value] of Object.entries(settings))
+        config.set(key, value);
+      await prisma.consoleSession.create({
+        data: {
+          hash,
+          membershipId: membership.id,
+          worksRole: 'MEMBER',
+          worksBindingId: bindingId,
+          expiresAt,
+        },
+      });
+      const list = () => request(server).get(path).set('Cookie', cookie);
+      await list().expect(403);
+      expect(directory).not.toHaveBeenCalled();
+
+      await prisma.consoleMembership.update({
+        where: membership,
+        data: { permissions: [...viewer.permissions, 'members:read'] },
+      });
+      await list()
+        .expect(200)
+        .expect(({ body }) => {
+          expect(body).toMatchObject({
+            source: 'works',
+            worksEnabled: true,
+            canManage: false,
+            permissions: [],
+            items: [
+              {
+                userId: staffId,
+                department: 'Quality',
+                position: null,
+                canEdit: false,
+                canRevoke: false,
+              },
+            ],
+          });
+        });
+      await request(server)
+        .put(staffPath)
+        .set('Cookie', cookie)
+        .set('Origin', settings.CONSOLE_PUBLIC_ORIGIN)
+        .send({ permissions: ['apps:read'] })
+        .expect(403);
+      await request(server)
+        .delete(staffPath)
+        .set('Cookie', cookie)
+        .set('Origin', settings.CONSOLE_PUBLIC_ORIGIN)
+        .expect(403);
+
+      scopes = [];
+      await list()
+        .expect(200)
+        .expect(({ body, text }) => {
+          expect(body).toMatchObject({
+            source: 'console',
+            worksEnabled: false,
+          });
+          expect(text).not.toContain(staffId);
+        });
+      expect(directory).toHaveBeenCalledTimes(1);
+    } finally {
+      fetchMock.mockRestore();
+      for (const [key, value] of Object.entries(previous))
+        config.set(key, value);
+      await prisma.consoleSession.deleteMany({ where: { hash } });
+      await prisma.consoleMembership.update({
+        where: membership,
+        data: { permissions: [...viewer.permissions] },
+      });
+    }
+  });
+
+  it('uses the Works common binding for live access and revokes only that binding on logout', async () => {
+    const config = app.get(ConfigService);
+    const settings = {
+      CONSOLE_WORKS_SSO_ENABLED: 'true',
+      CONSOLE_WORKS_COMMON_API_ENABLED: 'true',
+      CONSOLE_PUBLIC_ORIGIN: 'https://console.test',
+      WORKS_PUBLIC_ORIGIN: 'https://works.test',
+      WORKS_API_ORIGIN: 'https://works-api.test',
+      WORKS_CONSOLE_IDENTITY_ISSUER: 'https://issuer.test',
+      WORKS_CONSOLE_CLIENT_ID: 'console-client',
+      WORKS_CONSOLE_CLIENT_SECRET: 'server-only-secret',
+    };
+    const previous = Object.fromEntries(
+      Object.keys(settings).map((key) => [key, config.get<string>(key)]),
+    );
+    const actor = identities.get('admin-a')!;
+    const code = 'c'.repeat(43);
+    let bindingId = randomUUID();
+    let role = 'ADMIN';
+    let issuer = settings.WORKS_CONSOLE_IDENTITY_ISSUER;
+    let status = 200;
+    const revoked: string[] = [];
+    const mock = jest
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation((input, init) => {
+        if (!(input instanceof URL))
+          throw new Error('Unexpected Works request');
+        const url = input;
+        const headers = new Headers(init?.headers);
+        expect(url.origin).toBe(settings.WORKS_API_ORIGIN);
+        expect(headers.get('authorization')).toBe(
+          'Basic ' +
+            Buffer.from('console-client:server-only-secret').toString('base64'),
+        );
+        const endpoint = url.pathname.split('/').at(-1);
+        expect(url.pathname).toBe('/api/v1/integrations/v1/' + endpoint);
+        const payload = {
+          contractVersion: WORKS_COMMON_VERSION,
+          bindingId,
+          identityIssuer: issuer,
+          userId: actor.worksUserId,
+          tenantId: actor.worksOrganizationId,
+          membershipRole: role,
+          accessContext: { mode: 'MEMBER' },
+          scopes: ['company-directory:read'],
+          checkedAt: new Date().toISOString(),
+          expiresAt: new Date(Date.now() + 180_000).toISOString(),
+        };
+        if (endpoint === 'exchange') {
+          expect(init?.method).toBe('POST');
+          if (typeof init?.body !== 'string')
+            throw new Error('Missing Works request body');
+          expect(JSON.parse(init.body)).toEqual({
+            contractVersion: WORKS_COMMON_VERSION,
+            code,
+            redirectUri:
+              settings.CONSOLE_PUBLIC_ORIGIN + '/console/auth/callback',
+          });
+          return Promise.resolve(Response.json(payload));
+        }
+        expect(headers.get('x-delegation-binding')).toBe(bindingId);
+        expect(headers.get('x-contract-version')).toBe(WORKS_COMMON_VERSION);
+        if (endpoint === 'identity') {
+          expect(init?.method).toBe('GET');
+          return Promise.resolve(
+            Response.json({
+              user: {
+                userId: actor.worksUserId,
+                name: 'Company-specific name',
+                position: null,
+              },
+              tenant: {
+                tenantId: actor.worksOrganizationId,
+                name: 'Works company name',
+              },
+              accessMode: 'MEMBER',
+            }),
+          );
+        }
+        expect(init?.method).toBe('POST');
+        if (typeof init?.body !== 'string')
+          throw new Error('Missing Works request body');
+        expect(JSON.parse(init.body)).toEqual({
+          contractVersion: WORKS_COMMON_VERSION,
+        });
+        if (endpoint === 'revoke') {
+          revoked.push(bindingId);
+          return Promise.resolve(new Response(null, { status: 204 }));
+        }
+        expect(endpoint).toBe('introspect');
+        if (status !== 200)
+          return Promise.resolve(
+            new Response(null, {
+              status,
+              headers: { 'retry-after': '12' },
+            }),
+          );
+        return Promise.resolve(Response.json({ active: true, ...payload }));
+      });
+
+    async function callback(expected: number) {
+      const login = await request(server)
+        .get('/console-api/v1/auth/login')
+        .expect(302);
+      const state = new URL(String(login.headers.location)).searchParams.get(
+        'state',
+      );
+      return request(server)
+        .get('/console-api/v1/auth/callback')
+        .query({ code, state })
+        .set('Cookie', `hj_console_state=${state}`)
+        .expect(expected);
+    }
+
+    try {
+      for (const [key, value] of Object.entries(settings))
+        config.set(key, value);
+      issuer = 'https://another-issuer.test';
+      await callback(401);
+      issuer = settings.WORKS_CONSOLE_IDENTITY_ISSUER;
+      const login = await callback(302);
+      const getSessionCookie = (response: typeof login) =>
+        (response.headers['set-cookie'] as unknown as string[])
+          .find((cookie) => cookie.startsWith('hj_console_session='))!
+          .split(';')[0];
+      const cookie = getSessionCookie(login);
+      const session = () =>
+        request(server)
+          .get('/console-api/v1/auth/session')
+          .set('Cookie', cookie);
+      await session()
+        .expect(200)
+        .expect(({ body, text }) => {
+          expect(body).toMatchObject({
+            displayName: 'Company-specific name',
+            organizationName: 'Works company name',
+            organizationId: actor.organizationId,
+          });
+          expect(text).not.toContain(bindingId);
+        });
+      expect(String(login.headers['set-cookie'])).not.toContain(bindingId);
+      status = 503;
+      await session().expect(503);
+      status = 429;
+      await session().expect(429);
+      status = 200;
+      await session().expect(200);
+      role = 'MEMBER';
+      await session().expect(401);
+      role = 'ADMIN';
+      await session().expect(401);
+      bindingId = randomUUID();
+      const nextCookie = getSessionCookie(await callback(302));
+      await request(server)
+        .post('/console-api/v1/auth/logout')
+        .set('Origin', settings.CONSOLE_PUBLIC_ORIGIN)
+        .set('Cookie', nextCookie)
+        .expect(204);
+      expect(revoked).toEqual([bindingId]);
+      await request(server)
+        .get('/console-api/v1/auth/session')
+        .set('Cookie', nextCookie)
+        .expect(401);
+    } finally {
+      mock.mockRestore();
+      for (const [key, value] of Object.entries(previous))
+        config.set(key, value);
+    }
   });
 
   it('exchanges Works SSO once, enforces browser state and origin, and revokes DB sessions', async () => {
@@ -1379,6 +2172,157 @@ suite('Console M3 organization and permission HTTP contracts', () => {
     } finally {
       fetchMock.mockRestore();
       config.set('CONSOLE_WORKS_SSO_ENABLED', 'false');
+    }
+  });
+
+  it('scopes model settings, app defaults and Playground execution to the organization', async () => {
+    const config = app.get(ConfigService);
+    const previousDefault = config.get<string>('BEDROCK_MODEL_ID');
+    const previousCatalog = config.get<string>('CONSOLE_GENERATION_MODEL_IDS');
+    const primary = 'test.generation-primary-v1';
+    const alternate = 'test.generation-alternate-v1';
+    config.set('BEDROCK_MODEL_ID', primary);
+    config.set('CONSOLE_GENERATION_MODEL_IDS', alternate);
+    const generate = jest.spyOn(app.get(KnowledgeService), 'createRagResponse');
+    generate.mockResolvedValue({ answer: 'fixture' } as Awaited<
+      ReturnType<KnowledgeService['createRagResponse']>
+    >);
+    const settingsPath = '/console-api/v1/model-settings';
+    const playgroundPath = '/console-api/v1/playground/answers';
+    try {
+      const allModels = await request(server)
+        .get(settingsPath)
+        .set(as('viewer-a'))
+        .expect(200);
+      expect(allModels.body).toMatchObject({
+        serverDefaultModelId: primary,
+        modelIds: [],
+        allowedModelIds: [primary, alternate],
+      });
+      await request(server)
+        .patch(settingsPath)
+        .set(as('viewer-a'))
+        .send({ modelIds: [primary] })
+        .expect(403);
+      await request(server)
+        .patch(settingsPath)
+        .set(as('admin-a'))
+        .send({ modelIds: ['unapproved'] })
+        .expect(400);
+
+      const created = await request(server)
+        .post('/console-api/v1/apps')
+        .set(as('admin-a'))
+        .send({ appname: 'Model scope fixture' })
+        .expect(201);
+      const id = (created.body as { id: string }).id;
+      const path = `/console-api/v1/apps/${id}`;
+      const issued = await request(server)
+        .post(`${path}/credentials`)
+        .set(as('admin-a'))
+        .send({ ttlDays: 30 })
+        .expect(201);
+      const appkey = (issued.body as { appkey: string }).appkey;
+      await request(server)
+        .patch(path)
+        .set(as('admin-a'))
+        .send({ defaultModelId: alternate })
+        .expect(200);
+      await request(server)
+        .patch(settingsPath)
+        .set(as('admin-a'))
+        .send({ modelIds: [primary] })
+        .expect(200);
+      const settingsB = await request(server)
+        .get(settingsPath)
+        .set(as('admin-b'))
+        .expect(200);
+      expect(settingsB.body).toMatchObject({
+        modelIds: [],
+        allowedModelIds: [primary, alternate],
+      });
+
+      await request(server)
+        .patch(path)
+        .set(as('admin-a'))
+        .send({ defaultModelId: alternate })
+        .expect(400);
+      const unchanged = await request(server)
+        .patch(path)
+        .set(as('admin-a'))
+        .send({ remark: 'Other fields can still be edited' })
+        .expect(200);
+      expect(unchanged.body).toMatchObject({ defaultModelId: alternate });
+
+      const input = { query: 'Synthetic model scope test', modelId: primary };
+      await request(server)
+        .post(playgroundPath)
+        .set('appkey', appkey)
+        .send(input)
+        .expect(401);
+      await request(server)
+        .post(playgroundPath)
+        .set(as('admin-a'))
+        .send(input)
+        .expect(401);
+      await request(server)
+        .post(playgroundPath)
+        .set(as('admin-b'))
+        .set('appkey', appkey)
+        .send(input)
+        .expect(404);
+      await request(server)
+        .post(playgroundPath)
+        .set(as('admin-a'))
+        .set('appkey', appkey)
+        .set('x-console-playground-app-id', appB.id)
+        .send(input)
+        .expect(404);
+      await request(server)
+        .post(playgroundPath)
+        .set(as('admin-a'))
+        .set('appkey', appkey)
+        .send({ query: input.query })
+        .expect(400);
+      await request(server)
+        .post(playgroundPath)
+        .set(as('admin-a'))
+        .set('appkey', appkey)
+        .send({ ...input, modelId: alternate })
+        .expect(400);
+      expect(generate).not.toHaveBeenCalled();
+
+      await request(server)
+        .post(playgroundPath)
+        .set(as('admin-a'))
+        .set('appkey', appkey)
+        .set('x-console-playground-app-id', id)
+        .send(input)
+        .expect(200);
+      expect(generate.mock.calls[0][0]).toMatchObject({ modelId: primary });
+      expect(generate.mock.calls[0][1]).toMatchObject({ id });
+      const stillAlternate = await request(server)
+        .get(path)
+        .set(as('admin-a'))
+        .expect(200);
+      expect(stillAlternate.body).toMatchObject({ defaultModelId: alternate });
+      const cleared = await request(server)
+        .patch(path)
+        .set(as('admin-a'))
+        .send({ defaultModelId: null })
+        .expect(200);
+      expect(cleared.body).toMatchObject({ defaultModelId: null });
+      await request(server)
+        .post(playgroundPath)
+        .set(as('admin-a'))
+        .set('appkey', appkey)
+        .send({ query: input.query })
+        .expect(200);
+      expect(generate.mock.calls[1][0]).toMatchObject({ modelId: primary });
+    } finally {
+      generate.mockRestore();
+      config.set('BEDROCK_MODEL_ID', previousDefault);
+      config.set('CONSOLE_GENERATION_MODEL_IDS', previousCatalog);
     }
   });
 });

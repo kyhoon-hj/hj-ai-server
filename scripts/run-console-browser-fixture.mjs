@@ -4,6 +4,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { Client } from 'pg';
 
+const liveAws = process.argv.includes('--live-aws');
 const source = new URL(process.env.DATABASE_URL ?? '');
 if (!['localhost', '127.0.0.1', '[::1]'].includes(source.hostname)) {
   throw new Error('Console browser fixture requires a local PostgreSQL host.');
@@ -131,7 +132,10 @@ try {
     DATABASE_URL: target.toString(),
     NODE_ENV: 'development',
     ENABLE_CONSOLE_DEV_IDENTITY: 'true',
-    KNOWLEDGE_INDEX_WORKER_ENABLED: 'false',
+    CONSOLE_WORKS_SSO_ENABLED: 'false',
+    KNOWLEDGE_INDEX_WORKER_ENABLED: liveAws ? 'true' : 'false',
+    JEV_AI_RAG_MODE: 'off',
+    HOST: '127.0.0.1',
     PORT: '11000',
   });
   run('console-web/server.mjs', [], {
@@ -142,7 +146,7 @@ try {
   await waitFor('http://127.0.0.1:11000/health/live', 'AI Server');
   await waitFor('http://127.0.0.1:11003/console/apps', 'Console Web');
   process.stdout.write(
-    `CONSOLE_BROWSER_FIXTURE_READY http://127.0.0.1:11003/console/apps database=${database}\n`,
+    `CONSOLE_BROWSER_FIXTURE_READY http://127.0.0.1:11003/console/apps database=${database} aws=${liveAws ? 'live-with-index-worker' : 'worker-disabled'} identity=development-fixture\n`,
   );
   await fixtureStopped;
 } catch (error) {

@@ -54,6 +54,55 @@ test('Works callback preserves redirect, separate cookies and browser Origin thr
   assert.deepEqual(received, [{ url: '/console-api/v1/auth/callback?code=test-code&state=test-state', origin: undefined }, { url: '/console-api/v1/auth/logout', origin }]);
 });
 
+test('Works browser failures redirect to fixed error screens without callback codes or upstream content', async (context) => {
+  let status = 403;
+  let code = 'WORKS_SYSTEM_MANAGER_ACCESS_UNSUPPORTED';
+  const upstream = createServer((request, response) => {
+    response.writeHead(status, { 'content-type': 'application/json', 'set-cookie': 'hj_console_state=; Max-Age=0; HttpOnly' });
+    response.end(JSON.stringify({ code, message: '<script>provider-secret</script>' }));
+  });
+  const server = createConsoleWebServer({ aiServerOrigin: await listen(upstream) });
+  const origin = await listen(server);
+  context.after(async () => { await close(server); await close(upstream); });
+  for (const [nextStatus, nextCode, reason, text] of [
+    [403, 'WORKS_SYSTEM_MANAGER_ACCESS_UNSUPPORTED', 'system-manager', '회사 계정으로 로그인'],
+    [403, 'ACCESS_DENIED', 'access-denied', 'Console 접근 승인'],
+    [401, 'AUTHENTICATION_REQUIRED', 'expired', '로그인을 다시 시작'],
+    [503, 'INTERNAL_ERROR', 'unavailable', '로그인 서비스에 연결'],
+  ]) {
+    status = nextStatus; code = nextCode;
+    const result = await fetch(`${origin}/console/auth/callback?code=one-time-secret&state=private-state`, { redirect: 'manual' });
+    assert.equal(result.status, 303);
+    assert.equal(result.headers.get('location'), `/console/auth/error?reason=${reason}`);
+    assert.equal(result.headers.get('cache-control'), 'no-store');
+    assert.equal(result.headers.get('referrer-policy'), 'no-referrer');
+    assert.equal(result.headers.getSetCookie().length, 1);
+    const page = await fetch(new URL(result.headers.get('location'), origin));
+    const html = await page.text();
+    assert.equal(page.status, 200);
+    assert.ok(html.includes(text));
+    assert.doesNotMatch(html, /provider-secret|one-time-secret|private-state|<script/);
+    assert.match(html, /href="\/console\/auth\/login"/);
+  }
+  const api = await fetch(`${origin}/console-api/v1/auth/callback?code=test&state=test`, { redirect: 'manual' });
+  assert.equal(api.status, 503);
+  assert.equal((await api.json()).code, 'INTERNAL_ERROR');
+  const unknown = await fetch(`${origin}/console/auth/error?reason=${encodeURIComponent('<script>alert(1)</script>')}`);
+  assert.doesNotMatch(await unknown.text(), /<script/);
+});
+
+test('Works login transport failures also offer a retry screen', async (context) => {
+  const upstream = createServer();
+  const upstreamOrigin = await listen(upstream);
+  await close(upstream);
+  const server = createConsoleWebServer({ aiServerOrigin: upstreamOrigin });
+  const origin = await listen(server);
+  context.after(() => close(server));
+  const result = await fetch(`${origin}/console/auth/login`, { redirect: 'manual' });
+  assert.equal(result.status, 303);
+  assert.equal(result.headers.get('location'), '/console/auth/error?reason=unavailable');
+});
+
 test('Console API 요청만 AI Server로 전달한다', async (context) => {
   const received = [];
   const upstream = createServer(async (request, response) => {
@@ -162,6 +211,9 @@ test('Playground는 허용된 답변 경로에만 API Key를 전달한다', asyn
       url: request.url,
       method: request.method,
       appkey: request.headers.appkey,
+      cookie: request.headers.cookie,
+      origin: request.headers.origin,
+      appId: request.headers['x-console-playground-app-id'],
       body,
     });
     response.writeHead(200, { 'content-type': 'application/json' });
@@ -175,7 +227,7 @@ test('Playground는 허용된 답변 경로에만 API Key를 전달한다', asyn
     await close(upstream);
   });
 
-  const input = { query: '등록된 정책은?', strict: true };
+  const input = { query: '등록된 정책은?', strict: true, modelId: 'approved-model' };
   const response = await fetch(
     `${origin}/console-playground-api/knowledge/answers`,
     {
@@ -183,6 +235,9 @@ test('Playground는 허용된 답변 경로에만 API Key를 전달한다', asyn
       headers: {
         'content-type': 'application/json',
         'x-console-playground-appkey': 'temporary-key',
+        'x-console-playground-app-id': 'selected-app',
+        cookie: 'console-session=opaque',
+        origin,
       },
       body: JSON.stringify(input),
     },
@@ -191,9 +246,12 @@ test('Playground는 허용된 답변 경로에만 API Key를 전달한다', asyn
   assert.equal(response.status, 200);
   assert.deepEqual(received, [
     {
-      url: '/knowledge/answers',
+      url: '/console-api/v1/playground/answers',
       method: 'POST',
       appkey: 'temporary-key',
+      appId: 'selected-app',
+      cookie: 'console-session=opaque',
+      origin,
       body: JSON.stringify(input),
     },
   ]);
